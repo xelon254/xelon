@@ -185,7 +185,7 @@ export function WalletView() {
             <p className="mt-4 text-[10px] text-muted-foreground/60">
               {mode === "live"
                 ? "Live account. Deposits are credited after approval; withdrawals are paid to M-Pesa after confirmation."
-                : "Demo funds. No live payment provider is connected."}
+                : "Practice funds. Switch to a live account to deposit."}
             </p>
           </div>
         </Card>

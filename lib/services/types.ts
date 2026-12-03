@@ -52,6 +52,8 @@ export type PlaceOrderRequest = {
   price: number;
   stopLoss?: number;
   takeProfit?: number;
+  /** Margin leverage; live execution defaults to 100 when omitted. */
+  leverage?: number;
 };
 
 export type PlacePendingOrderRequest = {
@@ -62,6 +64,7 @@ export type PlacePendingOrderRequest = {
   limitPrice?: number;
   stopLoss?: number;
   takeProfit?: number;
+  leverage?: number;
 };
 
 export type ModifyPositionRequest = {
@@ -80,7 +83,8 @@ export type TradeFailureReason =
   | "POSITION_NOT_FOUND"
   | "PENDING_ORDER_NOT_FOUND"
   | "INVALID_PRICE"
-  | "LIVE_EXECUTION_NOT_ENABLED";
+  | "INSUFFICIENT_MARGIN"
+  | "SERVER_ERROR";
 
 export type TradeFailure = {
   ok: false;
@@ -221,19 +225,24 @@ export interface MarketDataService {
 
 export interface ExecutionService {
   readonly mode: DataMode;
-  placeOrder(request: PlaceOrderRequest): PlaceOrderResult;
-  placePendingOrder(request: PlacePendingOrderRequest): PendingOrderResult;
-  modifyPosition(id: string, request: ModifyPositionRequest): PositionResult;
+  placeOrder(request: PlaceOrderRequest): Promise<PlaceOrderResult>;
+  placePendingOrder(
+    request: PlacePendingOrderRequest,
+  ): Promise<PendingOrderResult>;
+  modifyPosition(
+    id: string,
+    request: ModifyPositionRequest,
+  ): Promise<PositionResult>;
   modifyPendingOrder(
     id: string,
     request: ModifyPendingOrderRequest,
-  ): PendingOrderResult;
-  cancelPendingOrder(id: string): CancelPendingOrderResult;
+  ): Promise<PendingOrderResult>;
+  cancelPendingOrder(id: string): Promise<CancelPendingOrderResult>;
   closePosition(
     id: string,
     price: number,
     reason?: CloseReason,
-  ): ClosePositionResult;
+  ): Promise<ClosePositionResult>;
 }
 
 export interface AccountService {

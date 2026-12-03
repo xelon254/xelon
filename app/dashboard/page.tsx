@@ -5,7 +5,7 @@ import { DashboardView } from "@/components/dashboard/dashboard-view";
 export const metadata: Metadata = {
   title: "Dashboard",
   description:
-    "Xelon Market demo dashboard — simulated balances, watchlist, chart, and trade ticket.",
+    "Xelon Market dashboard — live balances, watchlist, chart, and trade ticket.",
 };
 
 export default function DashboardPage() {

@@ -27,7 +27,6 @@ import {
 } from "@/components/ui/sheet";
 import { useAccount } from "@/lib/hooks/use-account";
 import { useLeverage } from "@/lib/hooks/use-leverage";
-import { demoAccount } from "@/lib/mock/account";
 import { getInstrument } from "@/lib/mock/markets";
 import { marginRequired } from "@/lib/trading/calc";
 import { cn } from "@/lib/utils";
@@ -175,7 +174,7 @@ function SidebarBody({
               />
             </div>
             <p className="mt-2 text-[10px] text-muted-foreground/60">
-              {demoAccount.accountNumber}
+              {mode === "live" ? "Live account · USD" : "Practice account · USD"}
             </p>
           </div>
         </div>
@@ -184,10 +183,10 @@ function SidebarBody({
       <div className="shrink-0 border-t border-line/70 p-3">
         <div className="flex items-center gap-2 rounded-lg border border-primary/15 bg-primary/[0.06] px-3 py-2.5">
           <Badge variant="success" className="px-1.5 text-[9px]">
-            {mode === "live" ? "Live" : "Demo"}
+            {mode === "live" ? "Live" : "Practice"}
           </Badge>
           <p className="text-[10px] leading-tight text-muted-foreground">
-            No real funds or orders
+            {mode === "live" ? "Server-side execution" : "Virtual funds"}
           </p>
         </div>
       </div>

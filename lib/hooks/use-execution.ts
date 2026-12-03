@@ -19,20 +19,20 @@ import type {
 
 export type ExecutionState = {
   mode: DataMode;
-  placeOrder: (request: PlaceOrderRequest) => PlaceOrderResult;
+  placeOrder: (request: PlaceOrderRequest) => Promise<PlaceOrderResult>;
   placePendingOrder: (
     request: PlacePendingOrderRequest,
-  ) => PendingOrderResult;
+  ) => Promise<PendingOrderResult>;
   modifyPosition: (
     id: string,
     request: ModifyPositionRequest,
-  ) => PositionResult;
+  ) => Promise<PositionResult>;
   modifyPendingOrder: (
     id: string,
     request: ModifyPendingOrderRequest,
-  ) => PendingOrderResult;
-  cancelPendingOrder: (id: string) => CancelPendingOrderResult;
-  closePosition: (id: string, price: number) => ClosePositionResult;
+  ) => Promise<PendingOrderResult>;
+  cancelPendingOrder: (id: string) => Promise<CancelPendingOrderResult>;
+  closePosition: (id: string, price: number) => Promise<ClosePositionResult>;
 };
 
 export function useExecution(): ExecutionState {

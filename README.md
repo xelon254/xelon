@@ -2,9 +2,9 @@
 
 **Trade the world's markets.**
 
-A production-quality frontend prototype for a forex/CFD trading platform. Built with Next.js App Router, TypeScript, Tailwind CSS, and Supabase auth. Market data is simulated by default; optional live forex feeds can be enabled with environment variables. There is no broker connection and no real money anywhere in this project.
+A production trading platform for forex, metals, crypto, and synthetic indices. Built with Next.js App Router, TypeScript, Tailwind CSS, and Supabase. Live accounts are Supabase-backed with server-side execution; a Practice account runs entirely in the browser with virtual funds.
 
-> **Prototype — simulated data. No real trading.** Every account, balance, position, and price in the UI is illustrative unless you explicitly enable live data.
+> **Risk notice.** Trading on margin carries a high level of risk and you can lose more than you deposit. Quotes are indicative and orders may fill at a different price.
 
 ---
 
@@ -70,24 +70,24 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | `/dashboard/*` protection | **Real** — unauthenticated visitors are redirected to `/login?next=…` |
 | Profiles table + RLS | **Real** — schema provided in `supabase/schema.sql`; editable from `/dashboard/settings` |
 | Session persistence ("Remember me" = 30-day cookie) | **Real** |
-| Prices, spreads, 24h changes | **Simulated by default** — random walk in [`lib/services/demo/market-data.ts`](lib/services/demo/market-data.ts), seeded from [`lib/mock/markets.ts`](lib/mock/markets.ts). `NEXT_PUBLIC_DATA_MODE=live` switches to the Deriv tick stream. |
-| Candlestick history | **Synthetic by default** — deterministic OHLC generator in [`lib/mock/ohlc.ts`](lib/mock/ohlc.ts). Optional OANDA practice candles through `app/api/candles/route.ts`. |
-| Account balance, margin, equity, P&L | **Simulated, stateful** — starts at $100,000 and updates as you open/close trades, deposit, or withdraw. Persisted in `localStorage` under `xelon.*`. |
-| Watchlist, notifications | **Stateful demo** — favorites and notification read state persist per browser |
-| Quick Trade | **Simulated execution** — validates lots, shows a confirmation modal with pip value and estimated margin, then stores a position with live P&L. Nothing is sent to a broker. |
-| Close position | **Simulated** — confirmation modal, realized P&L credited/debited to the demo balance, archived in History |
-| Deposit / Withdraw | **Demo: simulated** — method selector, 2-second processing state, balance and transaction log persisted in `localStorage`. **Live: M-Pesa STK Push** through Daraja plus **manual till deposits** verified by an admin (requires the `MPESA_*` variables + service-role key); withdrawals still disabled |
+| Prices, spreads, 24h changes | **Live** — written to `market_quotes` by `scripts/trading-worker.mjs` from the Deriv tick stream. Practice mode uses the local random walk in [`lib/services/demo/market-data.ts`](lib/services/demo/market-data.ts). |
+| Candlestick history | **Synthetic candles** — deterministic OHLC generator in [`lib/mock/ohlc.ts`](lib/mock/ohlc.ts), scaled to the live price. Optional OANDA practice candles through `app/api/candles/route.ts`. |
+| Account balance, margin, equity, P&L | **Live**: `profiles.balance`, `positions`, `trade_history`, and `pending_orders` in Supabase, updated only by security-definer RPCs. **Practice**: localStorage starting at $100,000. |
+| Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
+| Quick Trade | **Real execution** — live orders call `open_live_position`; margin is checked server-side and the fill price comes from the latest stored quote. Practice orders fill locally. |
+| Close position | **Real** — live closes call `close_live_position`, which settles P&L and credits the balance in one transaction. |
+| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push when `MPESA_*` is configured; withdrawals are paid out after admin approval. **Practice**: simulated. |
 | Google / Apple sign-in | **UI only** — buttons show a "coming soon" toast; OAuth flows are out of scope |
 | Markets, Wallet, History, Settings pages | **Implemented** — live quotes, funding, closed-trade log, profile/theme/notification preferences |
-| Contact form | **Real validation** — server action; delivers through Resend when `RESEND_API_KEY` is set, otherwise acknowledges locally |
-| Admin, KYC, payments, live broker order API | Admin: **manual deposit approvals** at `/admin/deposits`. KYC, live broker order API: out of scope |
+| Contact form | **Real validation** — server action; delivers to `support.xelonmarkets@xelonmarkets.tech` through Resend when `RESEND_API_KEY` is set |
+| Admin | **Implemented** — manual deposit/withdrawal approvals, user management, audited balance adjustments at `/admin`. KYC is out of scope |
 
 ### Mock data files
 
 All simulated data lives in one place, marked `// MOCK — replace with real feed`:
 
-- `lib/mock/markets.ts` — 12 instruments (10 forex pairs + gold/silver) with pip size, contract size, and starting quotes
-- `lib/mock/account.ts` — decorative landing-card account values
+- `lib/mock/markets.ts` — 24 instruments (forex, metals, crypto, synthetics) with pip size, contract size, and starting quotes
+- `lib/mock/account.ts` — practice account seed values
 - `lib/mock/ohlc.ts` — deterministic candle generator
 - `lib/services/demo/market-data.ts` — client-side quote simulation used by the demo adapter
 
@@ -97,12 +97,12 @@ All market, execution, and account access goes through typed adapters in `lib/se
 
 | Mode | Quotes | Account state | Execution | Payments |
 | --- | --- | --- | --- | --- |
-| `demo` (default) | Random walk in `lib/services/demo/market-data.ts` | `localStorage` under `xelon.*` | Simulated fills after 400 ms; deposits/withdrawals process for 2 s | Simulated |
-| `live` | Deriv tick stream (`wss://api.derivws.com/trading/v1/options/ws/public`); falls back to the demo stream after 3 consecutive failures | Supabase `profiles.balance`, `positions`, and `trade_history` for `auth.uid()` | Disabled — Buy/Sell confirm shows “Live execution is not yet available.” | M-Pesa STK Push deposits (Daraja) when `MPESA_*` is configured; withdrawals still disabled |
+| `live` (production) | `market_quotes` table, streamed by `scripts/trading-worker.mjs`; falls back to the practice stream in the browser only if the table is stale | Supabase `profiles.balance`, `positions`, `trade_history`, `pending_orders` for `auth.uid()` | Server-side RPCs: market and pending orders, TP/SL, stop-out at 50% margin level | Manual till deposits and M-Pesa STK Push (when configured); withdrawals after admin approval |
+| `demo` (Practice) | Random walk in `lib/services/demo/market-data.ts` | `localStorage` under `xelon.*` | Simulated fills | Simulated |
 
-Set `NEXT_PUBLIC_DATA_MODE=live` in `.env.local` and restart the dev server. Run the `positions` and `trade_history` statements in `supabase/schema.sql` first. Set it back to `demo` (or remove the variable) to return to the self-contained simulator.
+Set `NEXT_PUBLIC_DATA_MODE=live` in `.env.local` for production. Run `supabase/live-trading.sql` and start the worker first — without fresh quotes the app returns “Market data is unavailable right now.”
 
-The dashboard header also has a runtime **Demo / Live** switch (and a matching item in the account menu). It changes adapters without a rebuild, stores the choice in `localStorage` under `xelon.data-mode`, and overrides the env default for that browser until you switch back.
+The dashboard header also has a runtime **Practice / Live** switch (and a matching item in the account menu). It changes adapters without a rebuild, stores the choice in `localStorage` under `xelon.data-mode`, and overrides the env default for that browser until you switch back.
 
 ### Swapping mocks for live forex APIs
 
@@ -119,9 +119,31 @@ Responses are cached in `sessionStorage` for 60 seconds and fetched client-side 
 
 > **Why OANDA is proxied:** a `NEXT_PUBLIC_*` OANDA token would be bundled into client JavaScript. The server route keeps it private, at the cost of one extra hop.
 
-### Phase 2
+### Live trading engine
 
-The adapter layer is in place behind `lib/services`. Live deposits now route through M-Pesa (see below). The next step is live order routing and server-side portfolio writes: implement `placeOrder` / `closePosition` in `lib/services/live/execution.ts` and wire M-Pesa B2C withdrawals, keeping the component hooks (`useMarketData`, `useExecution`, `useAccount`) unchanged.
+Order execution is server-authoritative. The browser never sends a price or a balance; it calls RPCs that read the latest quote, check margin, and settle P&L in Postgres.
+
+1. `scripts/trading-worker.mjs` connects to the Deriv tick stream, upserts `market_quotes` every 2 seconds, then calls `process_live_ticks()`.
+2. `process_live_ticks` fills pending orders, triggers stop-loss/take-profit, and closes positions when a user's margin level drops below 50%. It takes an advisory lock so overlapping runs are safe.
+3. Clients call `open_live_position`, `set_live_protection`, `close_live_position`, `place_live_pending`, `modify_live_pending`, and `cancel_live_pending` through server actions in [`app/actions/trading.ts`](app/actions/trading.ts).
+
+Set up:
+
+```bash
+# 1. Run supabase/live-trading.sql in the Supabase SQL editor (after schema.sql,
+#    manual-deposits.sql, admin-tools.sql, and fund-flows.sql).
+
+# 2. On the server that will run the worker (VPS), from the project root:
+npm install
+node --env-file-if-exists=.env.local scripts/trading-worker.mjs   # test run
+
+# 3. Keep it running with PM2:
+pm2 start scripts/trading-worker.mjs --name xelon-worker --update-env
+pm2 save
+pm2 startup
+```
+
+The worker reads `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from `.env.local` (or `.env`); it exits if either is missing. `pm2 logs xelon-worker` shows tick updates and processed actions. Restart it with `pm2 restart xelon-worker --update-env` after changing those variables.
 
 ---
 
@@ -189,6 +211,18 @@ Put real values in `.env.local` (gitignored). In production, add the same variab
 
 Run the `deposit_intents` table and `finalize_deposit` function from `supabase/schema.sql` before the first live deposit. The file is idempotent; re-run it after pulling schema changes (it adds `deposit_intents.credit_amount`).
 
+### Deploying to a VPS with xelonmarkets.tech
+
+The app and the price worker run on the same VPS. The app listens on `127.0.0.1:3000`; nginx terminates TLS for `xelonmarkets.tech` and proxies to it.
+
+1. **DNS** — at your registrar, point the apex `A` record to the VPS IP (`191.215.47.158`) and create a `www` `CNAME` (or `A`) for the same host. Wait for propagation before requesting the certificate.
+2. **SSL** — `sudo certbot --nginx -d xelonmarkets.tech -d www.xelonmarkets.tech --redirect`.
+3. **nginx** — set `server_name xelonmarkets.tech www.xelonmarkets.tech;` and proxy `/` to `http://127.0.0.1:3000` with `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. Reload with `sudo nginx -t && sudo systemctl reload nginx`.
+4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, and `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too). Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon-app --update-env`.
+5. **Supabase Auth** — set Site URL to `https://xelonmarkets.tech` and add `https://xelonmarkets.tech/auth/callback` to Redirect URLs.
+6. **Email** — verify `xelonmarkets.tech` in Resend, then set `CONTACT_FROM_EMAIL="Xelon Market <support.xelonmarkets@xelonmarkets.tech>"` and keep `CONTACT_TO_EMAIL=support.xelonmarkets@xelonmarkets.tech`. Add the Resend DNS records (SPF/DKIM) at the same registrar.
+7. **Processes** — `pm2 start npm --name xelon-app -- start` for the web app and `pm2 start scripts/trading-worker.mjs --name xelon-worker --update-env` for quotes and order processing; `pm2 save`.
+
 ### Deploying to Vercel
 
 Add these under Vercel → Project → Settings → Environment Variables (Production and Preview), then redeploy:
@@ -203,6 +237,7 @@ Add these under Vercel → Project → Settings → Environment Variables (Produ
 | `NEXT_PUBLIC_APP_URL` | `https://your-domain` |
 | `NEXT_PUBLIC_USD_KES_RATE` | `129` (or your rate) |
 | `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Your till number for manual deposits |
+| `RESEND_API_KEY`, `CONTACT_FROM_EMAIL`, `CONTACT_TO_EMAIL` | Contact form delivery |
 
 - `NEXT_PUBLIC_APP_URL` can be omitted on Vercel: the callback URL then derives from `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL`. Set it explicitly when you use a custom domain.
 - Safaricom must be able to reach the deployment. Disable Vercel **Deployment Protection** for the domain you test — protected deployments answer `401` and callbacks never arrive.
@@ -317,6 +352,7 @@ Design tokens live in `app/globals.css` as HSL CSS variables with light values i
 
 - Auth is wired to Supabase through `@supabase/ssr`. Add your project URL and anon/publishable key to `.env.local`, run `supabase/schema.sql` once, and confirm your project's email settings (signup requires email confirmation unless disabled in the Supabase dashboard).
 - In `demo` mode, trading state (balance, positions, history, favorites, notification reads) lives in the browser's `localStorage`; it is per-device and resets when site data is cleared. It is not synced across tabs.
-- Demo quotes are generated locally per browser tab, so two tabs will not agree on prices. In `live` mode a single Deriv stream is shared by every component on the page.
-- Live mode streams quotes and reads `profiles.balance`, `positions`, and `trade_history` from Supabase (read-only for now). Order execution and payments are intentionally disabled and surface the two live-mode toasts. News/calendar feeds are best-effort and may be unavailable.
-- No real order execution, KYC, admin panel, or payments — by design.
+- Practice quotes are generated locally per browser tab, so two tabs will not agree on prices. In `live` mode the worker writes one quote per instrument that every browser reads.
+- Live execution and pending orders require `supabase/live-trading.sql` and a running worker with fresh quotes (≤20 s old). Without the worker the app shows “Market data is unavailable right now.” Vercel cannot host the worker; run it on the VPS.
+- Candles are synthetic in both modes and scaled to the live price. Candle history does not come from Deriv or OANDA unless `OANDA_API_TOKEN` is configured.
+- KYC and automated payouts are out of scope; deposits and withdrawals are approved by an admin.

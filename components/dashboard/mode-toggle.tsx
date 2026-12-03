@@ -6,7 +6,7 @@ import type { DataMode } from "@/lib/services/types";
 import { cn } from "@/lib/utils";
 
 const OPTIONS: { value: DataMode; label: string }[] = [
-  { value: "demo", label: "Demo" },
+  { value: "demo", label: "Practice" },
   { value: "live", label: "Live" },
 ];
 

@@ -90,13 +90,13 @@ export function PendingOrders() {
   const { cancelPendingOrder } = useExecution();
   const [cancelling, setCancelling] = useState<PendingOrder | null>(null);
 
-  function handleCancel() {
+  async function handleCancel() {
     if (!cancelling) {
       return;
     }
     const order = cancelling;
-    const result = cancelPendingOrder(order.id);
     setCancelling(null);
+    const result = await cancelPendingOrder(order.id);
     if (!result.ok) {
       toast.error(result.message ?? "The order could not be deleted.");
       return;

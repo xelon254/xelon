@@ -174,7 +174,7 @@ export function Topbar({
               onSelect={() => setMode(mode === "live" ? "demo" : "live")}
             >
               <ArrowLeftRight aria-hidden="true" />
-              {mode === "live" ? "Switch to demo" : "Switch to live"}
+              {mode === "live" ? "Switch to practice" : "Switch to live"}
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link href="/dashboard/settings">

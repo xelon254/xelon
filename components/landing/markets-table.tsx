@@ -152,8 +152,8 @@ export function MarketsTable() {
 
         <div className="mt-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <p className="text-[11px] leading-relaxed text-muted-foreground/60">
-            Simulated pricing for demonstration only. Not investment advice and
-            not a live quote from any venue.
+            Indicative pricing. Not investment advice. Quotes may differ
+            slightly from the price at which an order is filled.
           </p>
           <Button asChild variant="ghost" size="sm" className="self-start sm:hidden">
             <Link href="/signup">Open account</Link>

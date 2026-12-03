@@ -17,8 +17,8 @@ export default function ContactPage() {
           Talk to us
         </h1>
         <p className="max-w-xl text-pretty text-sm leading-relaxed text-muted-foreground">
-          Questions about the demo, a bug to report, or feedback on the
-          platform — send us a note and we&apos;ll get back to you.
+          Questions about your account, a payment to confirm, or a bug to
+          report — send us a note and we&apos;ll get back to you.
         </p>
       </header>
 
@@ -32,7 +32,7 @@ export default function ContactPage() {
             <Mail className="size-5 text-brand" aria-hidden="true" />
             <p className="mt-3 text-sm font-medium text-foreground">Email</p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              hello@xelonmarket.example
+              support.xelonmarkets@xelonmarkets.tech
             </p>
           </div>
           <div className="rounded-xl border border-line bg-panel-soft p-5">

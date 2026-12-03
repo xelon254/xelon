@@ -26,11 +26,12 @@ export function createDemoServices(): Services {
 
 export function createLiveServices(): Services {
   if (!live) {
+    const account = createLiveAccountService();
     live = {
       mode: "live",
       marketData: createLiveMarketDataService(),
-      execution: createLiveExecutionService(),
-      account: createLiveAccountService(),
+      execution: createLiveExecutionService(account),
+      account,
     };
   }
   return live;

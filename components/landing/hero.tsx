@@ -45,7 +45,7 @@ export function Hero() {
               </span>
               Forex · Metals · Crypto · Synthetics
               <span className="ml-1 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-muted-foreground/70">
-                Demo
+                Live
               </span>
             </div>
 
@@ -79,7 +79,7 @@ export function Hero() {
                 </Link>
               </Button>
               <Button asChild size="lg" variant="outline" className="px-6 py-3">
-                <Link href="/signup?plan=demo">Try free demo</Link>
+                <Link href="/signup?plan=practice">Try practice account</Link>
               </Button>
             </div>
 

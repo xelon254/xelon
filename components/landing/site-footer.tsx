@@ -37,12 +37,11 @@ export function SiteFooter() {
               <Wordmark />
             </Link>
             <p className="mt-4 max-w-xs text-pretty text-sm leading-relaxed text-muted-foreground">
-              A frontend prototype for a modern multi-asset workspace.
-              Forex, metals, crypto, and synthetic indices with real
-              authentication and simulated markets.
+              One focused workspace for forex, metals, crypto, and synthetic
+              indices — zero spreads, flexible leverage, and instant execution.
             </p>
             <Badge variant="outline" className="mt-5">
-              Prototype · Phase 1
+              Multi-asset trading
             </Badge>
           </div>
 
@@ -82,7 +81,7 @@ export function SiteFooter() {
             <div className="col-span-2 sm:col-span-1">
               <p className="text-xs font-medium text-foreground">Get started</p>
               <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">
-                Create a demo account in under a minute.
+                Open your account in under a minute.
               </p>
               <Link
                 href="/signup"
@@ -109,16 +108,17 @@ export function SiteFooter() {
             Only trade with money you can afford to lose.
           </p>
           <p className="mt-2.5 max-w-4xl text-[11px] leading-relaxed text-muted-foreground">
-            Xelon Market is a non-functional frontend prototype. No real accounts,
-            deposits, withdrawals, or orders are processed. All prices,
-            balances, statistics, and spreads shown on this site are
-            simulated and illustrative only.
+            Xelon Market provides execution on a best-effort basis and does not
+            guarantee that any order will be filled at the price shown. Quotes
+            may be delayed or unavailable during fast markets. You are
+            responsible for managing leverage, margin, and stop-loss levels on
+            every position.
           </p>
         </div>
 
         <div className="mt-8 flex flex-col justify-between gap-3 border-t border-line/60 pt-6 text-[11px] text-muted-foreground/60 sm:flex-row sm:items-center">
           <p>© {year} Xelon Market. All rights reserved.</p>
-          <p>Prototype — simulated data. No real trading.</p>
+          <p>Trading involves risk of loss.</p>
         </div>
       </div>
     </footer>

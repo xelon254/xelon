@@ -77,7 +77,7 @@ export function Navbar() {
                   <Wordmark size="sm" />
                 </SheetTitle>
                 <SheetDescription className="text-xs">
-                  Prototype · Simulated markets
+                  Forex · Metals · Crypto · Synthetics
                 </SheetDescription>
               </SheetHeader>
 
@@ -118,7 +118,7 @@ export function Navbar() {
                   </Link>
                 </SheetClose>
                 <p className="pt-1 text-center text-[11px] text-muted-foreground/60">
-                  Prototype — simulated data. No real trading.
+                  Trading involves risk of loss.
                 </p>
               </div>
             </SheetContent>

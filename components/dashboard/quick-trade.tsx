@@ -96,7 +96,7 @@ function defaultLevels(
 
 export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   const instrument = getInstrument(symbol);
-  const { placeOrder, placePendingOrder } = useExecution();
+  const { placeOrder, placePendingOrder, mode } = useExecution();
   const leverage = useLeverage();
   const draft = usePendingDraft();
   const marketDraft = useMarketDraft();
@@ -108,6 +108,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   const [trigger, setTrigger] = useState("");
   const [limit, setLimit] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [placing, setPlacing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [oneClick, setOneClick] = useState(false);
   const [enableOpen, setEnableOpen] = useState(false);
@@ -365,32 +366,37 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
     return { stopLoss: stopLossValue, takeProfit: takeProfitValue };
   }
 
-  function executeMarket(orderSide: TradeSide) {
+  async function executeMarket(orderSide: TradeSide) {
+    if (placing) {
+      return;
+    }
     const levels = validatedLevels(orderSide);
     if (!levels) {
       return;
     }
     const execPrice = orderSide === "buy" ? quote.ask : quote.bid;
-    const result = placeOrder({
-      symbol,
-      side: orderSide,
-      lots: lotsValue,
-      price: execPrice,
-      ...levels,
-    });
+    setPlacing(true);
+    let result: Awaited<ReturnType<typeof placeOrder>>;
+    try {
+      result = await placeOrder({
+        symbol,
+        side: orderSide,
+        lots: lotsValue,
+        price: execPrice,
+        ...levels,
+        leverage,
+      });
+    } finally {
+      setPlacing(false);
+    }
 
     if (!result.ok) {
-      toast.error(
-        result.message ??
-          (result.reason === "LIVE_EXECUTION_NOT_ENABLED"
-            ? "Live execution is not yet available."
-            : "Order could not be placed."),
-      );
+      toast.error(result.message ?? "Order could not be placed.");
       return;
     }
 
     toast.success(
-      `${orderSide === "buy" ? "Buy" : "Sell"} ${lotsValue.toFixed(2)} ${symbol} opened @ ${formatPrice(execPrice, instrument.precision)}`,
+      `${orderSide === "buy" ? "Buy" : "Sell"} ${lotsValue.toFixed(2)} ${symbol} opened @ ${formatPrice(result.position.openPrice, instrument.precision)}`,
       {
         description: `Margin ${formatMoney(margin)} · pip value ${formatMoney(pipValue * lotsValue)}`,
       },
@@ -400,22 +406,29 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
     setTakeProfit("");
   }
 
-  function executePending() {
-    if (!pendingType) {
+  async function executePending() {
+    if (!pendingType || placing) {
       return;
     }
     const levels = validatedLevels(pendingOrderSide(pendingType));
     if (!levels) {
       return;
     }
-    const result = placePendingOrder({
-      symbol,
-      type: pendingType,
-      lots: lotsValue,
-      triggerPrice: triggerValue,
-      limitPrice: isStopLimitType(pendingType) ? limitValue : undefined,
-      ...levels,
-    });
+    setPlacing(true);
+    let result: Awaited<ReturnType<typeof placePendingOrder>>;
+    try {
+      result = await placePendingOrder({
+        symbol,
+        type: pendingType,
+        lots: lotsValue,
+        triggerPrice: triggerValue,
+        limitPrice: isStopLimitType(pendingType) ? limitValue : undefined,
+        ...levels,
+        leverage,
+      });
+    } finally {
+      setPlacing(false);
+    }
 
     if (!result.ok) {
       toast.error(result.message ?? "Order could not be placed.");
@@ -445,7 +458,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
     }
     if (oneClick) {
       setPreview(null);
-      executeMarket(nextSide);
+      void executeMarket(nextSide);
       return;
     }
     setPreview({
@@ -467,7 +480,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
     }
 
     if (oneClick) {
-      executeMarket(side);
+      void executeMarket(side);
       return;
     }
 
@@ -487,10 +500,10 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   function handleConfirm() {
     setConfirmOpen(false);
     if (pendingType) {
-      executePending();
+      void executePending();
       return;
     }
-    executeMarket(side);
+    void executeMarket(side);
   }
 
   return (
@@ -504,7 +517,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
         </div>
         <div className="flex items-center gap-1.5">
           <Badge variant="outline" className="text-[9px]">
-            Demo
+            {mode === "live" ? "Live" : "Practice"}
           </Badge>
         </div>
       </CardHeader>
@@ -854,7 +867,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
               ? "Preview first, drag to adjust, then place."
               : oneClick
                 ? "One-click trading · market orders fill on a single tap."
-                : "Demo order ticket — nothing is sent to a broker."}
+                : "Order ticket — market orders fill at the current price."}
           </p>
         </form>
       </CardContent>

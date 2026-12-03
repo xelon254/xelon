@@ -4,7 +4,7 @@ import { HistoryView } from "@/components/dashboard/history-view";
 
 export const metadata: Metadata = {
   title: "History",
-  description: "Closed demo trades with realized profit and loss.",
+  description: "Closed trades with realized profit and loss.",
 };
 
 export default function HistoryPage() {

@@ -97,7 +97,7 @@ export function MarketsView() {
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="gap-1.5">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary" />
-            {mode === "live" ? "Live feed" : "Demo feed"}
+            {mode === "live" ? "Live feed" : "Practice feed"}
           </Badge>
         </div>
       </div>
@@ -337,8 +337,8 @@ export function MarketsView() {
       </div>
 
       <p className="px-1 text-[10px] text-muted-foreground/60">
-        Headlines and calendar entries may be delayed or unavailable. Demo data
-        until a live feed is connected.
+        Headlines and calendar entries may be delayed or unavailable. Indicative
+        data.
       </p>
     </div>
   );

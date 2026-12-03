@@ -13,8 +13,11 @@ export const metadata: Metadata = {
     template: "%s · Xelon Market",
   },
   description:
-    "Xelon Market is a prototype forex and CFD trading frontend. Simulated market data only — no real accounts, funds, or orders.",
+    "Trade forex, metals, crypto, and synthetic indices on Xelon Market — zero spreads, leverage up to 1:2000, and instant execution from one focused workspace.",
   applicationName: "Xelon Market",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://xelonmarkets.tech",
+  ),
 };
 
 export const viewport: Viewport = {

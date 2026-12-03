@@ -38,13 +38,14 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="relative mt-auto max-w-[27rem]">
-          <p className="eyebrow mb-4">Demo environment</p>
+          <p className="eyebrow mb-4">Forex · Metals · Crypto · Synthetics</p>
           <h1 className="heading-gradient text-[clamp(2rem,2.6vw,2.75rem)] font-semibold leading-[1.05]">
             Trade the world&apos;s markets.
           </h1>
           <p className="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-muted-foreground">
-            A polished frontend prototype for forex and CFD trading — built
-            with simulated data, real session auth, and no live orders.
+            Zero spreads, leverage up to 1:2000, and instant execution — all
+            from one focused workspace built for people who take markets
+            seriously.
           </p>
 
           <div className="mt-8 rounded-xl border border-line bg-panel/80 p-4 shadow-panel">
@@ -65,30 +66,30 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
               <MiniCandles candles={candles} animate={false} />
             </div>
             <p className="mt-2 text-[10px] text-muted-foreground/70">
-              Simulated chart — illustrative data only.
+              Indicative pricing — updates live.
             </p>
           </div>
 
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
               <Zap className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-              Instant execution*
+              Instant execution
             </span>
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck
                 className="h-3.5 w-3.5 text-brand"
                 aria-hidden="true"
               />
-              Segregated funds*
+              Client funds held separately
             </span>
           </div>
           <p className="mt-2 text-[10px] text-muted-foreground/60">
-            *Illustrative marketing copy — not a live service.
+            Trading involves risk of loss.
           </p>
         </div>
 
         <div className="relative pt-10 text-[11px] text-muted-foreground/60">
-          Prototype only. No real accounts, funds, or trading.
+          © {new Date().getFullYear()} Xelon Market
         </div>
       </aside>
 
@@ -121,7 +122,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <footer className="px-5 pb-6 text-center text-[11px] text-muted-foreground/60 sm:px-8">
-          Prototype — simulated data. No real trading.
+          © {new Date().getFullYear()} Xelon Market · Trading involves risk of loss.
         </footer>
       </main>
     </div>

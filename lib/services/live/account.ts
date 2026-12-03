@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/client";
 import type {
   ClosedPosition,
   Favorites,
+  PendingOrder,
+  PendingOrderType,
   Position,
   TradeSide,
   Transaction,
@@ -79,6 +81,47 @@ function parsePosition(value: unknown): Position | null {
   const stopLoss = readNumber(value.stop_loss) ?? undefined;
   const takeProfit = readNumber(value.take_profit) ?? undefined;
   return { id, symbol, side, lots, openPrice, openedAt, stopLoss, takeProfit };
+}
+
+const PENDING_TYPES: PendingOrderType[] = [
+  "buy_limit",
+  "sell_limit",
+  "buy_stop",
+  "sell_stop",
+  "buy_stop_limit",
+  "sell_stop_limit",
+];
+
+function readPendingType(value: unknown): PendingOrderType | null {
+  return PENDING_TYPES.includes(value as PendingOrderType)
+    ? (value as PendingOrderType)
+    : null;
+}
+
+function parsePendingOrder(value: unknown): PendingOrder | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = readString(value.id);
+  const symbol = readString(value.symbol);
+  const type = readPendingType(value.type);
+  const lots = readNumber(value.lots);
+  const triggerPrice = readNumber(value.trigger_price);
+  const createdAt = readTimestamp(value.created_at);
+  if (!id || !symbol || !type || lots === null || triggerPrice === null || createdAt === null) {
+    return null;
+  }
+  return {
+    id,
+    symbol,
+    type,
+    lots,
+    triggerPrice,
+    limitPrice: readNumber(value.limit_price) ?? undefined,
+    stopLoss: readNumber(value.stop_loss) ?? undefined,
+    takeProfit: readNumber(value.take_profit) ?? undefined,
+    createdAt,
+  };
 }
 
 function parseClosedPosition(value: unknown): ClosedPosition | null {
@@ -395,6 +438,7 @@ class LiveAccountService implements AccountService {
       const [
         profileResult,
         positionsResult,
+        pendingOrdersResult,
         historyResult,
         depositResult,
         manualDepositResult,
@@ -410,6 +454,11 @@ class LiveAccountService implements AccountService {
             .select("*")
             .eq("user_id", user.id)
             .order("opened_at", { ascending: false }),
+          supabase
+            .from("pending_orders")
+            .select("*")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false }),
           supabase
             .from("trade_history")
             .select(
@@ -443,6 +492,7 @@ class LiveAccountService implements AccountService {
 
       const profileRow: unknown = profileResult.data;
       const positionRows: unknown = positionsResult.data;
+      const pendingOrderRows: unknown = pendingOrdersResult.data;
       const historyRows: unknown = historyResult.data;
       const depositRows: unknown = depositResult.data;
       const manualDepositRows: unknown = manualDepositResult.data;
@@ -452,6 +502,12 @@ class LiveAccountService implements AccountService {
         ? positionRows
             .map((row) => parsePosition(row))
             .filter((row): row is Position => row !== null)
+        : [];
+
+      const pendingOrders = Array.isArray(pendingOrderRows)
+        ? pendingOrderRows
+            .map((row) => parsePendingOrder(row))
+            .filter((row): row is PendingOrder => row !== null)
         : [];
 
       const closedPositions = Array.isArray(historyRows)
@@ -506,7 +562,7 @@ class LiveAccountService implements AccountService {
         ready: true,
         balance: parseBalance(profileRow),
         positions,
-        pendingOrders: [],
+        pendingOrders,
         closedPositions,
         transactions,
         requests,

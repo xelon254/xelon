@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Terms of use",
-  description: "Terms of use for the Xelon Market demo trading prototype.",
+  description: "The terms that govern your use of Xelon Market.",
 };
 
 export default function TermsPage() {
@@ -15,20 +15,21 @@ export default function TermsPage() {
           Terms of use
         </h1>
         <p className="text-sm text-muted-foreground">
-          Last updated 29 November 2026
+          Last updated 4 December 2026
         </p>
       </header>
 
       <div className="space-y-6 text-sm leading-relaxed text-muted-foreground">
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-foreground">
-            1. A demo product
+            1. The service
           </h2>
           <p>
-            Xelon Market is a frontend prototype. Balances, positions, prices,
-            deposits, and withdrawals are simulated and stored in your
-            browser. No real money moves, no orders are routed to any market,
-            and no brokerage services are provided.
+            Xelon Market is an online trading platform for forex, metals,
+            crypto, and synthetic indices. Orders placed on a live account are
+            submitted to our execution systems and filled against pricing from
+            our market data providers. A practice account is also available for
+            testing strategies with virtual funds.
           </p>
         </section>
 
@@ -37,56 +38,93 @@ export default function TermsPage() {
             2. Accounts
           </h2>
           <p>
-            You are responsible for keeping your login credentials secure and
-            for the activity that happens under your account. You must be at
-            least 18 years old to create an account.
+            You must be at least 18 years old and provide accurate information
+            when you open an account. You are responsible for keeping your login
+            credentials secure and for all activity that happens under your
+            account. Tell us immediately if you believe your account has been
+            accessed without your permission.
           </p>
         </section>
 
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-foreground">
-            3. Market data
+            3. Deposits, withdrawals, and balances
           </h2>
           <p>
-            Quotes are generated or relayed for demonstration purposes and may
-            be delayed, incomplete, or inaccurate. Nothing on this site is
-            investment advice or a recommendation to trade.
+            Live accounts are funded through the payment methods shown in the
+            wallet. Deposits and withdrawals are reviewed and approved by our
+            team before funds are credited or released. Balances, open
+            positions, and transaction records are held on our servers and form
+            the record of your account.
           </p>
         </section>
 
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-foreground">
-            4. Acceptable use
+            4. Market data and execution
+          </h2>
+          <p>
+            Quotes are indicative and may differ from the price at which an
+            order is filled, particularly in fast or illiquid markets. Pending
+            orders, stop-loss, and take-profit levels are executed when our
+            systems observe a qualifying price; gaps and slippage can occur.
+            Positions may be closed automatically if your margin level falls
+            below the required threshold. Nothing on this site is investment
+            advice or a recommendation to trade.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold text-foreground">
+            5. Risk
+          </h2>
+          <p>
+            Trading on margin carries a high level of risk. Leverage magnifies
+            both gains and losses, and you may lose more than you deposit.
+            Only trade with money you can afford to lose.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold text-foreground">
+            6. Acceptable use
           </h2>
           <p>
             Do not attempt to disrupt the service, access other users&apos;
-            data, or use the site for unlawful purposes. We may suspend
-            accounts that violate these terms.
+            data, manipulate prices, or use the platform for unlawful purposes.
+            We may suspend or close accounts that violate these terms.
           </p>
         </section>
 
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-foreground">
-            5. Liability
+            7. Liability
           </h2>
           <p>
-            The service is provided &quot;as is&quot; without warranties of any
-            kind. To the maximum extent permitted by law, we are not liable for
-            any loss arising from use of the prototype.
+            The service is provided &quot;as is&quot;. To the maximum extent
+            permitted by law, we are not liable for losses arising from market
+            movements, interruptions, delays, or inaccurate data.
           </p>
         </section>
 
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-foreground">
-            6. Contact
+            8. Contact
           </h2>
           <p>
-            Questions about these terms?{" "}
+            Questions about these terms? Email{" "}
+            <a
+              href="mailto:support.xelonmarkets@xelonmarkets.tech"
+              className="font-medium text-brand hover:text-brand/80"
+            >
+              support.xelonmarkets@xelonmarkets.tech
+            </a>{" "}
+            or use the{" "}
             <Link
               href="/legal/contact"
               className="font-medium text-brand hover:text-brand/80"
             >
-              Get in touch
+              contact form
             </Link>
             .
           </p>

@@ -237,7 +237,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
         </div>
 
         <p className="text-[11px] text-muted-foreground/60">
-          Prototype — no real trading.
+          Trading involves risk of loss.
         </p>
       </div>
     );
@@ -252,8 +252,8 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
         </h2>
         <p className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground">
           {demoPlan
-            ? "Your demo workspace starts with $100,000 in virtual funds and access to every market — forex, metals, crypto & synthetics."
-            : "Create a demo account in seconds. No deposit, no KYC — start with $100,000 in virtual funds across forex, metals, crypto & synthetics."}
+            ? "Start with a practice account and $100,000 in virtual funds across forex, metals, crypto & synthetics — switch to live whenever you're ready."
+            : "Open your account in seconds. Fund it when you're ready and trade forex, metals, crypto & synthetics with zero spreads."}
         </p>
       </div>
 

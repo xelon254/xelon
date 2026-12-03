@@ -84,17 +84,18 @@ function PositionRow({
   const { modifyPosition } = useExecution();
 
   function clearLevel(field: "stopLoss" | "takeProfit") {
-    const result = modifyPosition(
+    void modifyPosition(
       position.id,
       field === "stopLoss" ? { stopLoss: null } : { takeProfit: null },
-    );
-    if (!result.ok) {
-      toast.error(result.message ?? "The level could not be removed.");
-      return;
-    }
-    toast.success(
-      `${field === "stopLoss" ? "Stop loss" : "Take profit"} removed`,
-    );
+    ).then((result) => {
+      if (!result.ok) {
+        toast.error(result.message ?? "The level could not be removed.");
+        return;
+      }
+      toast.success(
+        `${field === "stopLoss" ? "Stop loss" : "Take profit"} removed`,
+      );
+    });
   }
 
   return (
@@ -216,26 +217,23 @@ export function OpenPositions() {
     });
   }, [bulk, positions, quotes]);
 
-  function handleClose() {
+  async function handleClose() {
     if (!closing || closingPrice === undefined) {
       return;
     }
-    const result = closePosition(closing.id, closingPrice);
+    const target = closing;
     setClosing(null);
+    const result = await closePosition(target.id, closingPrice);
     if (!result.ok) {
-      toast.error(
-        result.reason === "LIVE_EXECUTION_NOT_ENABLED"
-          ? "Live execution is not yet available."
-          : "Position not found",
-      );
+      toast.error(result.message ?? "Position not found");
       return;
     }
     toast(result.realizedPnl >= 0 ? "Position closed in profit" : "Position closed at a loss", {
-      description: `${closing.symbol} · realized P/L ${formatMoney(result.realizedPnl)}`,
+      description: `${target.symbol} · realized P/L ${formatMoney(result.realizedPnl)}`,
     });
   }
 
-  function handleBulkClose() {
+  async function handleBulkClose() {
     if (!bulk) {
       return;
     }
@@ -248,27 +246,19 @@ export function OpenPositions() {
     let closed = 0;
     let realized = 0;
     let failed = 0;
-    let liveBlocked = false;
 
     for (const position of targets) {
-      const result = closePosition(position.id, closePriceFor(position, quotes));
+      const result = await closePosition(position.id, closePriceFor(position, quotes));
       if (result.ok) {
         closed += 1;
         realized += result.realizedPnl;
       } else {
         failed += 1;
-        if (result.reason === "LIVE_EXECUTION_NOT_ENABLED") {
-          liveBlocked = true;
-        }
       }
     }
 
     if (closed === 0) {
-      toast.error(
-        liveBlocked
-          ? "Live execution is not yet available."
-          : "Positions could not be closed.",
-      );
+      toast.error("Positions could not be closed.");
       return;
     }
 

@@ -307,7 +307,7 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
       return true;
     }
 
-    const result =
+    const pending =
       meta.kind === "position"
         ? modifyPosition(
             meta.id,
@@ -317,13 +317,14 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
           )
         : modifyPendingOrder(meta.id, pendingPatch(meta.field, price));
 
-    if (!result.ok) {
-      toast.error(result.message ?? "The level could not be updated.");
-      return false;
-    }
-
-    toast.success(`${fieldLabels[meta.field]} updated`, {
-      description: formatPrice(price, instrument.precision),
+    void pending.then((result) => {
+      if (!result.ok) {
+        toast.error(result.message ?? "The level could not be updated.");
+        return;
+      }
+      toast.success(`${fieldLabels[meta.field]} updated`, {
+        description: formatPrice(price, instrument.precision),
+      });
     });
     return true;
   }
@@ -342,28 +343,30 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
     }
 
     if (meta.kind === "position") {
-      const result = modifyPosition(
+      void modifyPosition(
         meta.id,
         meta.field === "stopLoss" ? { stopLoss: null } : { takeProfit: null },
-      );
-      if (!result.ok) {
-        toast.error(result.message ?? "The level could not be removed.");
-        return;
-      }
-      toast.success(`${fieldLabels[meta.field]} removed`);
+      ).then((result) => {
+        if (!result.ok) {
+          toast.error(result.message ?? "The level could not be removed.");
+          return;
+        }
+        toast.success(`${fieldLabels[meta.field]} removed`);
+      });
       return;
     }
 
     if (meta.field === "stopLoss" || meta.field === "takeProfit") {
-      const result = modifyPendingOrder(
+      void modifyPendingOrder(
         meta.id,
         meta.field === "stopLoss" ? { stopLoss: null } : { takeProfit: null },
-      );
-      if (!result.ok) {
-        toast.error(result.message ?? "The level could not be removed.");
-        return;
-      }
-      toast.success(`${fieldLabels[meta.field]} removed`);
+      ).then((result) => {
+        if (!result.ok) {
+          toast.error(result.message ?? "The level could not be removed.");
+          return;
+        }
+        toast.success(`${fieldLabels[meta.field]} removed`);
+      });
       return;
     }
 
@@ -379,13 +382,14 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
       return;
     }
     const target = pendingDelete;
-    const result = cancelPendingOrder(target.id);
     setPendingDelete(null);
-    if (!result.ok) {
-      toast.error(result.message ?? "The order could not be deleted.");
-      return;
-    }
-    toast.success(`${target.label} deleted`);
+    void cancelPendingOrder(target.id).then((result) => {
+      if (!result.ok) {
+        toast.error(result.message ?? "The order could not be deleted.");
+        return;
+      }
+      toast.success(`${target.label} deleted`);
+    });
   }
 
   const positive = quote.changePct >= 0;

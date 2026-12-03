@@ -65,14 +65,14 @@ export function DashboardView() {
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
             {mode === "live"
-              ? "Live prices · trading and payments disabled."
-              : "Demo account · instant execution · drag a trade line for TP/SL, press a line then tap the red ×."}
+              ? "Live account · instant execution · drag a trade line for TP/SL, press a line then tap the red ×."
+              : "Practice account · instant execution · drag a trade line for TP/SL, press a line then tap the red ×."}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1.5 text-[11px] text-muted-foreground">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary" />
-            {mode === "live" ? "Live feed" : "Demo feed"}
+            {mode === "live" ? "Live feed" : "Practice feed"}
           </span>
           <Badge variant="outline" className="text-[9px]">
             USD
@@ -106,8 +106,8 @@ export function DashboardView() {
 
       <p className="px-1 text-[10px] leading-relaxed text-muted-foreground/60">
         {mode === "live"
-          ? "Live environment — prices stream from Deriv and account data comes from Supabase. Orders and payments are disabled. Nothing here is investment advice. Trading involves significant risk."
-          : "Demo environment — balances, prices, and trades are simulated and not real market data. Nothing here is investment advice. Trading involves significant risk."}
+          ? "Live account — prices stream continuously and orders execute server-side. Nothing here is investment advice. Trading involves significant risk."
+          : "Practice account — balances and trades use virtual funds. Nothing here is investment advice. Trading involves significant risk."}
       </p>
     </div>
   );

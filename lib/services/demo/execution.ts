@@ -17,6 +17,7 @@ import type {
   TradeSide,
 } from "@/lib/trading/types";
 import type {
+  CancelPendingOrderResult,
   ClosePositionResult,
   ExecutionService,
   MarketDataService,
@@ -169,14 +170,14 @@ export function createDemoExecutionService(
   return {
     mode: "demo",
 
-    placeOrder({
+    async placeOrder({
       symbol,
       side,
       lots,
       price,
       stopLoss,
       takeProfit,
-    }: PlaceOrderRequest): PlaceOrderResult {
+    }: PlaceOrderRequest): Promise<PlaceOrderResult> {
       const protectionError = validateProtection(
         side,
         price,
@@ -193,7 +194,7 @@ export function createDemoExecutionService(
       return { ok: true, position };
     },
 
-    placePendingOrder({
+    async placePendingOrder({
       symbol,
       type,
       lots,
@@ -201,7 +202,7 @@ export function createDemoExecutionService(
       limitPrice,
       stopLoss,
       takeProfit,
-    }: PlacePendingOrderRequest): PendingOrderResult {
+    }: PlacePendingOrderRequest): Promise<PendingOrderResult> {
       const quote = marketData.getQuotes()[symbol];
       if (!quote) {
         return failure("Market data is not available for this instrument.");
@@ -241,10 +242,10 @@ export function createDemoExecutionService(
       return { ok: true, order };
     },
 
-    modifyPosition(
+    async modifyPosition(
       id: string,
       request: ModifyPositionRequest,
-    ): PositionResult {
+    ): Promise<PositionResult> {
       const position = account
         .getSnapshot()
         .positions.find((item) => item.id === id);
@@ -285,10 +286,10 @@ export function createDemoExecutionService(
         : { ok: false, reason: "POSITION_NOT_FOUND" };
     },
 
-    modifyPendingOrder(
+    async modifyPendingOrder(
       id: string,
       request: ModifyPendingOrderRequest,
-    ): PendingOrderResult {
+    ): Promise<PendingOrderResult> {
       const order = account
         .getSnapshot()
         .pendingOrders.find((item) => item.id === id);
@@ -347,7 +348,7 @@ export function createDemoExecutionService(
         : { ok: false, reason: "PENDING_ORDER_NOT_FOUND" };
     },
 
-    cancelPendingOrder(id: string) {
+    async cancelPendingOrder(id: string): Promise<CancelPendingOrderResult> {
       const exists = account
         .getSnapshot()
         .pendingOrders.some((item) => item.id === id);
@@ -358,11 +359,11 @@ export function createDemoExecutionService(
       return { ok: true };
     },
 
-    closePosition(
+    async closePosition(
       id: string,
       price: number,
       reason = "manual",
-    ): ClosePositionResult {
+    ): Promise<ClosePositionResult> {
       const position = account
         .getSnapshot()
         .positions.find((item) => item.id === id);

@@ -51,7 +51,7 @@ export function TrustRow() {
           id="platforms"
           className="mt-5 flex flex-col justify-between gap-2 text-[11px] text-muted-foreground/70 sm:flex-row sm:items-center"
         >
-          <p>*Illustrative figures for this prototype — not a live service offer.</p>
+          <p>*Conditions apply. Leverage and spreads vary by instrument.</p>
           <p className="flex items-center gap-1.5">
             <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
             Web platform available · Desktop &amp; mobile apps coming soon

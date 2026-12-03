@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
-  description: "How the Xelon Market demo handles your data.",
+  description: "How Xelon Market collects, uses, and protects your data.",
 };
 
 export default function PrivacyPage() {
@@ -15,7 +15,7 @@ export default function PrivacyPage() {
           Privacy policy
         </h1>
         <p className="text-sm text-muted-foreground">
-          Last updated 29 November 2026
+          Last updated 4 December 2026
         </p>
       </header>
 
@@ -27,19 +27,21 @@ export default function PrivacyPage() {
           <p>
             When you create an account we store your email address and, if you
             provide it, your name and country. Passwords are hashed by our
-            authentication provider and are never visible to us.
+            authentication provider and are never visible to us. Live accounts
+            also store balances, deposits, withdrawals, positions, pending
+            orders, and trade history so that your account can be settled
+            accurately.
           </p>
         </section>
 
         <section className="space-y-2">
           <h2 className="text-base font-semibold text-foreground">
-            Local browser data
+            Practice accounts
           </h2>
           <p>
-            Your demo balance, open and closed positions, transactions,
-            favourites, and notification read state are kept in your
-            browser&apos;s local storage. Clearing site data resets the demo
-            account.
+            Practice account funds, positions, and transaction history are kept
+            in your browser&apos;s local storage. Clearing site data resets the
+            practice account.
           </p>
         </section>
 
@@ -48,9 +50,10 @@ export default function PrivacyPage() {
             How we use data
           </h2>
           <p>
-            We use your account details only to sign you in and to show your
-            profile. We do not sell personal data, run advertising trackers, or
-            share information with third parties for marketing.
+            We use your account details to sign you in, to show your profile,
+            and to operate your trading account. We do not sell personal data,
+            run advertising trackers, or share information with third parties
+            for marketing.
           </p>
         </section>
 
@@ -59,10 +62,10 @@ export default function PrivacyPage() {
             Third-party services
           </h2>
           <p>
-            Authentication is handled by Supabase. When live market data is
-            enabled, quotes and news are fetched from the configured
-            providers. Contact messages may be delivered through an email
-            provider.
+            Authentication and account data are handled by Supabase. Live
+            quotes are streamed from our market data providers. Deposit and
+            withdrawal confirmations are processed manually, and contact
+            messages may be delivered through an email provider.
           </p>
         </section>
 
@@ -72,7 +75,14 @@ export default function PrivacyPage() {
           </h2>
           <p>
             You can update your profile in the dashboard settings or request
-            deletion of your account by contacting us via the{" "}
+            deletion of your account by emailing{" "}
+            <a
+              href="mailto:support.xelonmarkets@xelonmarkets.tech"
+              className="font-medium text-brand hover:text-brand/80"
+            >
+              support.xelonmarkets@xelonmarkets.tech
+            </a>{" "}
+            or using the{" "}
             <Link
               href="/legal/contact"
               className="font-medium text-brand hover:text-brand/80"

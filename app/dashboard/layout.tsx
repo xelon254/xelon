@@ -28,7 +28,7 @@ export default async function DashboardLayout({
     redirect("/login?next=/dashboard");
   }
 
-  const email = user.email ?? "demo@xelonmarket.example";
+  const email = user.email ?? "trader@xelonmarkets.tech";
 
   // Missing column pre-migration just means "not an admin".
   const { data: profile } = await supabase

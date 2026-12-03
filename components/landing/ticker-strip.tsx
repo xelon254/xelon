@@ -70,7 +70,7 @@ export function TickerStrip() {
         <div className="flex items-center gap-4">
           <div className="hidden shrink-0 items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-muted-foreground lg:flex">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary" />
-            {mode === "live" ? "Live feed" : "Demo feed"}
+            {mode === "live" ? "Live feed" : "Practice feed"}
           </div>
 
           <div className="ticker-mask group relative min-w-0 flex-1 overflow-hidden">

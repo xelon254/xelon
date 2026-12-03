@@ -589,7 +589,7 @@ export function PriceChart({
       ref={containerRef}
       className="relative h-full min-h-[280px] w-full"
       role="group"
-      aria-label="Simulated candlestick price chart. Drag the buy or sell line up or down to set take profit and stop loss. Press a stop or order line, then press the red cross to remove it."
+      aria-label="Candlestick price chart. Drag the buy or sell line up or down to set take profit and stop loss. Press a stop or order line, then press the red cross to remove it."
     >
       {menu ? (
         <div

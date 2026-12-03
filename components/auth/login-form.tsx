@@ -105,7 +105,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
           Log in to Xelon Market
         </h2>
         <p className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground">
-          Access your demo dashboard and simulated markets.
+          Access your dashboard, portfolio, and live markets.
         </p>
       </div>
 

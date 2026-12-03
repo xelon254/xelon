@@ -11,7 +11,6 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useAccount } from "@/lib/hooks/use-account";
 import { useLeverage, LEVERAGE_OPTIONS, setLeverage } from "@/lib/hooks/use-leverage";
 import { useMarketData } from "@/lib/hooks/use-market-data";
-import { demoAccount } from "@/lib/mock/account";
 import { getInstrument } from "@/lib/mock/markets";
 import { marginRequired, positionPnl } from "@/lib/trading/calc";
 import { useFlash } from "@/lib/hooks/use-flash";
@@ -102,7 +101,7 @@ export function AccountSummary() {
               </p>
               <div className="flex items-center gap-1.5">
                 <Badge variant="outline" className="font-mono text-[9px]">
-                  {demoAccount.currency}
+                  USD
                 </Badge>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-1">
                   <span className="text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
@@ -172,7 +171,7 @@ export function AccountSummary() {
                 Withdraw
               </Button>
               <span className="text-[10px] text-muted-foreground/60">
-                {positions.length} open · {demoAccount.accountNumber}
+                {positions.length} open · USD account
               </span>
             </div>
           </div>

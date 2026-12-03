@@ -6,7 +6,7 @@ import { sanitizeNextPath } from "@/lib/auth/paths";
 
 export const metadata: Metadata = {
   title: "Open an account",
-  description: "Create a Xelon Market demo account.",
+  description: "Create your Xelon Market trading account.",
 };
 
 type SignupPageProps = {
@@ -23,7 +23,10 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
 
   return (
     <AuthShell>
-      <SignupForm nextPath={nextPath} demoPlan={planParam === "demo"} />
+      <SignupForm
+        nextPath={nextPath}
+        demoPlan={planParam === "practice" || planParam === "demo"}
+      />
     </AuthShell>
   );
 }
