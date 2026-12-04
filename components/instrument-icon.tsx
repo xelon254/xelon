@@ -150,15 +150,9 @@ export function InstrumentIcon({
         </svg>
       );
     }
-    const meta: Record<string, { color: string; glyph: string }> = {
-      XRPUSD: { color: "#2563EB", glyph: "X" },
-      LTCUSD: { color: "#94A3B8", glyph: "Ł" },
-      BCHUSD: { color: "#22C55E", glyph: "B" },
-    };
-    const coin = meta[symbol] ?? { color: "#8B5CF6", glyph: symbol.slice(0, 1) };
     return (
       <svg {...common}>
-        <Coin color={coin.color} glyph={coin.glyph} size={11} />
+        <Coin color="#8B5CF6" glyph={symbol.slice(0, 1)} size={11} />
       </svg>
     );
   }
