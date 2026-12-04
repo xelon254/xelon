@@ -16,8 +16,10 @@ import { resolve } from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 
+// Deriv's public market-data WebSocket (no auth or app id required).
 const DERIV_WS_URL =
-  process.env.DERIV_WS_URL ?? "wss://api.derivws.com/trading/v1/options/ws/public";
+  process.env.DERIV_WS_URL ??
+  "wss://api.derivws.com/trading/v1/options/ws/public";
 const TICK_FLUSH_MS = 2000;
 const INSTRUMENT_REFRESH_MS = 10 * 60 * 1000;
 const MAX_BACKOFF_MS = 30_000;
@@ -109,6 +111,7 @@ let failures = 0;
 let reconnectTimer = null;
 let stopped = false;
 let flushTimer = null;
+const loggedErrors = new Set();
 
 function connect() {
   if (stopped) return;
@@ -126,10 +129,12 @@ function connect() {
 
   ws.onopen = () => {
     failures = 0;
+    loggedErrors.clear();
     console.log("[worker] connected");
-    ws.send(
-      JSON.stringify({ ticks: Array.from(subs.keys()), subscribe: 1 }),
-    );
+    // Deriv subscribes one symbol per ticks request.
+    for (const deriv of subs.keys()) {
+      ws.send(JSON.stringify({ ticks: deriv, subscribe: 1 }));
+    }
   };
 
   ws.onmessage = (event) => {
@@ -137,6 +142,14 @@ function connect() {
     try {
       payload = JSON.parse(String(event.data));
     } catch {
+      return;
+    }
+    if (payload?.error) {
+      const code = payload.error.code ?? "unknown_error";
+      if (!loggedErrors.has(code)) {
+        loggedErrors.add(code);
+        console.error(`[worker] deriv: ${payload.error.message ?? code}`);
+      }
       return;
     }
     const tick = payload?.tick;
