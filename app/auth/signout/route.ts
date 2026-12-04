@@ -1,10 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { getRequestOrigin } from "@/lib/auth/paths";
 import { getSupabaseEnv } from "@/lib/supabase/config";
 
 export async function POST(request: NextRequest) {
-  const response = NextResponse.redirect(new URL("/", request.url), {
+  const response = NextResponse.redirect(new URL("/", getRequestOrigin(request)), {
     status: 303,
   });
 

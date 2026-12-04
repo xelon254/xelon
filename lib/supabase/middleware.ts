@@ -1,6 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { getRequestOrigin } from "@/lib/auth/paths";
+
 import { getSupabaseEnv } from "./config";
 
 const AUTH_ROUTES = new Set(["/login", "/signup"]);
@@ -42,17 +44,13 @@ export async function updateSession(request: NextRequest) {
   const isAdmin = pathname.startsWith("/admin");
 
   if ((isDashboard || isAdmin) && !user) {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/login";
-    redirectUrl.search = "";
+    const redirectUrl = new URL("/login", getRequestOrigin(request));
     redirectUrl.searchParams.set("next", `${pathname}${search}`);
     return withSessionCookies(response, NextResponse.redirect(redirectUrl));
   }
 
   if (AUTH_ROUTES.has(pathname) && user) {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/dashboard";
-    redirectUrl.search = "";
+    const redirectUrl = new URL("/dashboard", getRequestOrigin(request));
     return withSessionCookies(response, NextResponse.redirect(redirectUrl));
   }
 

@@ -21,3 +21,22 @@ export function authCallbackUrl(
 ): string {
   return `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
 }
+
+/**
+ * Public origin as the browser sees it. Behind a proxy Next builds
+ * request.url from its internal server address, so derive the origin
+ * from the forwarded headers instead.
+ */
+export function getRequestOrigin(request: {
+  headers: { get(name: string): string | null };
+  nextUrl: { protocol: string; host: string };
+}): string {
+  const pick = (name: string) =>
+    request.headers.get(name)?.split(",")[0]?.trim() || undefined;
+
+  const host = pick("x-forwarded-host") ?? pick("host") ?? request.nextUrl.host;
+  const protocol =
+    pick("x-forwarded-proto") ?? request.nextUrl.protocol.replace(/:$/, "");
+
+  return `${protocol}://${host}`;
+}
