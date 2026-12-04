@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { AuthShell } from "@/components/auth/auth-shell";
 import { LoginForm } from "@/components/auth/login-form";
@@ -29,8 +30,16 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       <div className="space-y-5">
         {errorParam === "auth" ? (
           <Alert>
-            That sign-in link is invalid or has expired. Please log in or
-            request a new one.
+            <span className="block">
+              That email link is invalid, expired, or was opened in a different
+              browser. Links are single-use — request a fresh one.
+            </span>
+            <Link
+              href="/forgot-password"
+              className="mt-1 inline-block font-medium text-brand underline underline-offset-2 hover:text-brand/80"
+            >
+              Request a new reset link
+            </Link>
           </Alert>
         ) : null}
         <LoginForm nextPath={nextPath} />
