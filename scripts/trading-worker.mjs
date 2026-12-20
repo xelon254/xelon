@@ -156,10 +156,22 @@ function fetchCandleHistory() {
       resolve([]);
       return;
     }
+    const requests = [];
+    let nextId = 1;
+    for (const meta of instruments.values()) {
+      for (const [interval, seconds] of Object.entries(CANDLE_INTERVALS)) {
+        requests.push({
+          reqId: nextId++,
+          symbol: meta.symbol,
+          interval,
+          seconds,
+          deriv: meta.deriv,
+        });
+      }
+    }
     const specs = new Map();
     const rows = [];
-    let nextId = 1;
-    let remaining = 0;
+    let nextIndex = 0;
     let settled = false;
 
     const finish = () => {
@@ -173,27 +185,31 @@ function fetchCandleHistory() {
       }
       resolve(rows);
     };
-    const timer = setTimeout(finish, 30_000);
+    const timer = setTimeout(finish, 90_000);
 
-    ws.onopen = () => {
-      for (const meta of instruments.values()) {
-        for (const [interval, seconds] of Object.entries(CANDLE_INTERVALS)) {
-          const reqId = nextId++;
-          remaining += 1;
-          specs.set(reqId, { symbol: meta.symbol, interval });
-          ws.send(
-            JSON.stringify({
-              ticks_history: meta.deriv,
-              style: "candles",
-              granularity: seconds,
-              count: CANDLE_HISTORY_COUNT,
-              end: "latest",
-              req_id: reqId,
-            }),
-          );
-        }
+    // The public endpoint rejects concurrent history requests, so only one
+    // is in flight at a time: the next goes out when the current one lands.
+    const sendNext = () => {
+      const request = requests[nextIndex];
+      nextIndex += 1;
+      if (!request) {
+        finish();
+        return;
       }
+      specs.set(request.reqId, request);
+      ws.send(
+        JSON.stringify({
+          ticks_history: request.deriv,
+          style: "candles",
+          granularity: request.seconds,
+          count: CANDLE_HISTORY_COUNT,
+          end: "latest",
+          req_id: request.reqId,
+        }),
+      );
     };
+
+    ws.onopen = sendNext;
 
     ws.onmessage = (event) => {
       let payload;
@@ -205,7 +221,6 @@ function fetchCandleHistory() {
       const spec = specs.get(payload?.req_id);
       if (!spec) return;
       specs.delete(payload.req_id);
-      remaining -= 1;
       if (payload.error) {
         console.error(
           `[worker] history ${spec.symbol} ${spec.interval}: ${payload.error.message ?? payload.error.code}`,
@@ -236,7 +251,7 @@ function fetchCandleHistory() {
           });
         }
       }
-      if (remaining === 0) finish();
+      sendNext();
     };
     ws.onerror = finish;
     ws.onclose = finish;
