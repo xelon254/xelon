@@ -70,6 +70,42 @@ const firstBid = new Map();
 const latest = new Map();
 const subs = new Map(); // deriv symbol -> symbol
 
+const CANDLE_INTERVALS = { M5: 300, M15: 900, H1: 3600, H4: 14400, D: 86400 };
+const CANDLE_HISTORY_COUNT = 110;
+
+/** @type {Map<string, {symbol: string, interval: string, openTime: number, open: number, high: number, low: number, close: number, dirty: boolean}>} */
+const candles = new Map();
+
+function candleKey(symbol, interval) {
+  return `${symbol}|${interval}`;
+}
+
+function recordCandle(symbol, price, nowSec) {
+  for (const [interval, seconds] of Object.entries(CANDLE_INTERVALS)) {
+    const bucket = Math.floor(nowSec / seconds) * seconds;
+    const key = candleKey(symbol, interval);
+    const candle = candles.get(key);
+    if (!candle || bucket > candle.openTime) {
+      candles.set(key, {
+        symbol,
+        interval,
+        openTime: bucket,
+        open: price,
+        high: price,
+        low: price,
+        close: price,
+        dirty: true,
+      });
+      continue;
+    }
+    if (bucket < candle.openTime) continue;
+    if (price > candle.high) candle.high = price;
+    if (price < candle.low) candle.low = price;
+    candle.close = price;
+    candle.dirty = true;
+  }
+}
+
 function derivSymbolFor(category, symbol) {
   if (category === "Synthetics") return symbol;
   if (category === "Crypto") return `cry${symbol}`;
@@ -104,6 +140,121 @@ async function loadInstruments() {
   }
   console.log(`[worker] ${instruments.size} instruments loaded`);
   return true;
+}
+
+/**
+ * Fetches recent candles for every instrument on one short-lived socket and
+ * seeds the live buckets so ticks extend the partially formed bar.
+ */
+function fetchCandleHistory() {
+  return new Promise((resolve) => {
+    let ws;
+    try {
+      ws = new WebSocket(DERIV_WS_URL);
+    } catch (error) {
+      console.error("[worker] history socket:", error.message);
+      resolve([]);
+      return;
+    }
+    const specs = new Map();
+    const rows = [];
+    let nextId = 1;
+    let remaining = 0;
+    let settled = false;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {
+        // ignore
+      }
+      resolve(rows);
+    };
+    const timer = setTimeout(finish, 30_000);
+
+    ws.onopen = () => {
+      for (const meta of instruments.values()) {
+        for (const [interval, seconds] of Object.entries(CANDLE_INTERVALS)) {
+          const reqId = nextId++;
+          remaining += 1;
+          specs.set(reqId, { symbol: meta.symbol, interval });
+          ws.send(
+            JSON.stringify({
+              ticks_history: meta.deriv,
+              style: "candles",
+              granularity: seconds,
+              count: CANDLE_HISTORY_COUNT,
+              end: "latest",
+              req_id: reqId,
+            }),
+          );
+        }
+      }
+    };
+
+    ws.onmessage = (event) => {
+      let payload;
+      try {
+        payload = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      const spec = specs.get(payload?.req_id);
+      if (!spec) return;
+      specs.delete(payload.req_id);
+      remaining -= 1;
+      if (payload.error) {
+        console.error(
+          `[worker] history ${spec.symbol} ${spec.interval}: ${payload.error.message ?? payload.error.code}`,
+        );
+      } else if (Array.isArray(payload.candles)) {
+        for (const bar of payload.candles) {
+          rows.push({
+            symbol: spec.symbol,
+            interval: spec.interval,
+            open_time: new Date(Number(bar.epoch) * 1000).toISOString(),
+            open: Number(bar.open),
+            high: Number(bar.high),
+            low: Number(bar.low),
+            close: Number(bar.close),
+          });
+        }
+        const last = payload.candles[payload.candles.length - 1];
+        if (last) {
+          candles.set(candleKey(spec.symbol, spec.interval), {
+            symbol: spec.symbol,
+            interval: spec.interval,
+            openTime: Math.floor(Number(last.epoch)),
+            open: Number(last.open),
+            high: Number(last.high),
+            low: Number(last.low),
+            close: Number(last.close),
+            dirty: false,
+          });
+        }
+      }
+      if (remaining === 0) finish();
+    };
+    ws.onerror = finish;
+    ws.onclose = finish;
+  });
+}
+
+async function storeCandleHistory(rows) {
+  for (let index = 0; index < rows.length; index += 500) {
+    const { error } = await supabase
+      .from("candles")
+      .upsert(rows.slice(index, index + 500), {
+        onConflict: "symbol,interval,open_time",
+      });
+    if (error) {
+      console.error("[worker] candles backfill:", error.message);
+      return;
+    }
+  }
 }
 
 let socket = null;
@@ -164,13 +315,15 @@ function connect() {
     const bid = tick.quote;
     if (!firstBid.has(symbol)) firstBid.set(symbol, bid);
     const first = firstBid.get(symbol) || bid;
+    const price = round(bid, meta.precision);
     latest.set(symbol, {
       symbol,
-      bid: round(bid, meta.precision),
+      bid: price,
       ask: round(bid + meta.spread, meta.precision),
       change_pct: first > 0 ? Number((((bid - first) / first) * 100).toFixed(3)) : 0,
       updated_at: new Date().toISOString(),
     });
+    recordCandle(symbol, price, Math.floor(Date.now() / 1000));
   };
 
   ws.onerror = () => {
@@ -209,6 +362,28 @@ async function flush() {
     return;
   }
 
+  const dirty = Array.from(candles.values()).filter((candle) => candle.dirty);
+  if (dirty.length > 0) {
+    for (const candle of dirty) candle.dirty = false;
+    const { error: candleError } = await supabase
+      .from("candles")
+      .upsert(
+        dirty.map((candle) => ({
+          symbol: candle.symbol,
+          interval: candle.interval,
+          open_time: new Date(candle.openTime * 1000).toISOString(),
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close,
+        })),
+        { onConflict: "symbol,interval,open_time" },
+      );
+    if (candleError) {
+      console.error("[worker] candles:", candleError.message);
+    }
+  }
+
   const { data, error: tickError } = await supabase.rpc("process_live_ticks");
   if (tickError) {
     console.error("[worker] process:", tickError.message);
@@ -222,6 +397,11 @@ async function flush() {
 async function main() {
   const ready = await loadInstruments();
   if (!ready) process.exit(1);
+
+  console.log("[worker] loading candle history");
+  const history = await fetchCandleHistory();
+  await storeCandleHistory(history);
+  console.log(`[worker] ${history.length} candles backfilled`);
 
   connect();
   flushTimer = setInterval(() => {

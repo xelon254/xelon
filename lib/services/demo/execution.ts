@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 
 import { getInstrument } from "@/lib/mock/markets";
-import { realizedPnl } from "@/lib/trading/calc";
+import { quoteToUsd, realizedPnl } from "@/lib/trading/calc";
 import {
   pendingOrderFillPrice,
   pendingOrderLabel,
@@ -151,6 +151,7 @@ export function createDemoExecutionService(
           position.openPrice,
           hit.price,
           instrument.contractSize,
+          quoteToUsd(instrument, quotes),
         ),
         hit.reason,
       );
@@ -378,6 +379,7 @@ export function createDemoExecutionService(
         position.openPrice,
         price,
         instrument.contractSize,
+        quoteToUsd(instrument, marketData.getQuotes()),
       );
       const closed = account.closePositionRecord(
         position,

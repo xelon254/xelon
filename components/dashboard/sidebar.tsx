@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/sheet";
 import { useAccount } from "@/lib/hooks/use-account";
 import { useLeverage } from "@/lib/hooks/use-leverage";
+import { useMarketData } from "@/lib/hooks/use-market-data";
 import { getInstrument } from "@/lib/mock/markets";
 import { marginRequired } from "@/lib/trading/calc";
 import { cn } from "@/lib/utils";
@@ -129,12 +130,19 @@ function SidebarBody({
   onNavigate?: () => void;
 }) {
   const { positions, balance, mode } = useAccount();
+  const { quotes } = useMarketData();
   const leverage = useLeverage();
   const usedMargin = positions.reduce((total, position) => {
     const instrument = getInstrument(position.symbol);
     return (
       total +
-      marginRequired(instrument, position.lots, position.openPrice, leverage)
+      marginRequired(
+        instrument,
+        position.lots,
+        position.openPrice,
+        leverage,
+        quotes,
+      )
     );
   }, 0);
   const marginUsedPct =

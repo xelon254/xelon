@@ -12,7 +12,7 @@ import { useAccount } from "@/lib/hooks/use-account";
 import { useLeverage, LEVERAGE_OPTIONS, setLeverage } from "@/lib/hooks/use-leverage";
 import { useMarketData } from "@/lib/hooks/use-market-data";
 import { getInstrument } from "@/lib/mock/markets";
-import { marginRequired, positionPnl } from "@/lib/trading/calc";
+import { marginRequired, positionPnl, quoteToUsd } from "@/lib/trading/calc";
 import { useFlash } from "@/lib/hooks/use-flash";
 import { formatKes, kesFromUsd } from "@/lib/currency";
 import { cn, formatMoney, formatSignedPercent } from "@/lib/utils";
@@ -65,14 +65,28 @@ export function AccountSummary() {
       return total;
     }
     const price = position.side === "buy" ? quote.bid : quote.ask;
-    return total + positionPnl(position, price, instrument.contractSize);
+    return (
+      total +
+      positionPnl(
+        position,
+        price,
+        instrument.contractSize,
+        quoteToUsd(instrument, quotes),
+      )
+    );
   }, 0);
 
   const usedMargin = positions.reduce((total, position) => {
     const instrument = getInstrument(position.symbol);
     return (
       total +
-      marginRequired(instrument, position.lots, position.openPrice, leverage)
+      marginRequired(
+        instrument,
+        position.lots,
+        position.openPrice,
+        leverage,
+        quotes,
+      )
     );
   }, 0);
 

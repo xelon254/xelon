@@ -1,48 +1,25 @@
 import { NextResponse } from "next/server";
 
 import { isKnownSymbol } from "@/lib/mock/markets";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-const OANDA_HOST = "https://api-fxpractice.oanda.com";
+const ALLOWED_INTERVALS = new Set(["M5", "M15", "H1", "H4", "D"]);
 
-const ALLOWED_GRANULARITIES = new Set([
-  "M5",
-  "M15",
-  "H1",
-  "H4",
-  "D",
-]);
-
-type OandaCandle = {
-  time: string;
-  complete: boolean;
-  mid?: { o: string; h: string; l: string; c: string };
+type CandleRow = {
+  open_time: string;
+  open: number | string;
+  high: number | string;
+  low: number | string;
+  close: number | string;
 };
-
-type OandaResponse = {
-  candles?: OandaCandle[];
-  errorMessage?: string;
-};
-
-function toOandaInstrument(symbol: string): string {
-  return `${symbol.slice(0, 3)}_${symbol.slice(3)}`;
-}
 
 /**
- * Proxies OANDA practice candles so the API token stays server-side.
- * Returns 503 when no token is configured; clients fall back to
- * synthetic candles.
+ * Serves OHLC candles aggregated by the trading worker from the same Deriv
+ * ticks that price live executions.
  */
 export async function GET(request: Request) {
-  const token = process.env.OANDA_API_TOKEN;
-  if (!token) {
-    return NextResponse.json(
-      { error: "Live candles are not configured." },
-      { status: 503 },
-    );
-  }
-
   const url = new URL(request.url);
   const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
   const granularity = url.searchParams.get("granularity") ?? "H1";
@@ -51,64 +28,41 @@ export async function GET(request: Request) {
     ? Math.min(Math.max(Math.trunc(countParam), 20), 300)
     : 110;
 
-  if (!isKnownSymbol(symbol) || !ALLOWED_GRANULARITIES.has(granularity)) {
+  if (!isKnownSymbol(symbol) || !ALLOWED_INTERVALS.has(granularity)) {
     return NextResponse.json(
       { error: "Unsupported instrument or granularity." },
       { status: 400 },
     );
   }
 
-  const instrument = toOandaInstrument(symbol);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("candles")
+    .select("open_time, open, high, low, close")
+    .eq("symbol", symbol)
+    .eq("interval", granularity)
+    .order("open_time", { ascending: false })
+    .limit(count);
 
-  try {
-    const response = await fetch(
-      `${OANDA_HOST}/v3/instruments/${instrument}/candles?granularity=${granularity}&count=${count}&price=M`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        cache: "no-store",
-      },
-    );
-
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: "Candle provider request failed." },
-        { status: 502 },
-      );
-    }
-
-    const payload = (await response.json()) as OandaResponse;
-    const candles = (payload.candles ?? [])
-      .filter((candle) => candle.complete && candle.mid)
-      .map((candle) => ({
-        time: Math.floor(new Date(candle.time).getTime() / 1000),
-        open: Number(candle.mid!.o),
-        high: Number(candle.mid!.h),
-        low: Number(candle.mid!.l),
-        close: Number(candle.mid!.c),
-      }));
-
-    if (candles.length === 0) {
-      return NextResponse.json(
-        { error: "No candles returned." },
-        { status: 502 },
-      );
-    }
-
+  if (error) {
     return NextResponse.json(
-      { candles },
-      {
-        headers: {
-          "Cache-Control": "public, max-age=30, stale-while-revalidate=60",
-        },
-      },
-    );
-  } catch {
-    return NextResponse.json(
-      { error: "Candle provider unavailable." },
+      { error: "Candles are unavailable right now." },
       { status: 502 },
     );
   }
+
+  const candles = ((data ?? []) as CandleRow[])
+    .map((row) => ({
+      time: Math.floor(new Date(row.open_time).getTime() / 1000),
+      open: Number(row.open),
+      high: Number(row.high),
+      low: Number(row.low),
+      close: Number(row.close),
+    }))
+    .reverse();
+
+  return NextResponse.json(
+    { candles },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }

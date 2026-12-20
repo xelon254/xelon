@@ -84,6 +84,31 @@ create policy "Read quotes"
   using (true);
 
 -- ---------------------------------------------------------------------------
+-- Candles aggregated by the trading worker from the same ticks that price
+-- executions. The chart reads this table, so it always matches fills.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.candles (
+  symbol text not null references public.instruments (symbol) on delete cascade,
+  interval text not null check (interval in ('M5','M15','H1','H4','D')),
+  open_time timestamptz not null,
+  open numeric not null,
+  high numeric not null,
+  low numeric not null,
+  close numeric not null,
+  primary key (symbol, interval, open_time)
+);
+
+alter table public.candles enable row level security;
+
+drop policy if exists "Read candles" on public.candles;
+create policy "Read candles"
+  on public.candles
+  for select
+  to authenticated
+  using (true);
+
+-- ---------------------------------------------------------------------------
 -- Position / history extensions
 -- ---------------------------------------------------------------------------
 
@@ -174,6 +199,59 @@ $$;
 
 revoke all on function public._fresh_quote(text) from public, anon, authenticated;
 
+-- USD value of one unit of an instrument's quote currency. Balances are in
+-- USD, so P/L and margin on JPY/GBP/EUR-quoted pairs must be converted before
+-- they are credited or compared.
+create or replace function public._quote_to_usd(p_symbol text)
+returns numeric
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_category text;
+  v_quote text;
+  v_rate numeric;
+begin
+  select category into v_category from public.instruments where symbol = p_symbol;
+  if v_category is null then
+    raise exception 'Unknown instrument.';
+  end if;
+  if v_category in ('Crypto', 'Synthetics') then
+    return 1;
+  end if;
+
+  v_quote := right(p_symbol, 3);
+  if v_quote = 'USD' then
+    return 1;
+  elsif v_quote = 'JPY' then
+    select 1 / bid into v_rate from public.market_quotes where symbol = 'USDJPY' and bid > 0;
+  elsif v_quote = 'GBP' then
+    select bid into v_rate from public.market_quotes where symbol = 'GBPUSD' and bid > 0;
+  elsif v_quote = 'EUR' then
+    select bid into v_rate from public.market_quotes where symbol = 'EURUSD' and bid > 0;
+  elsif v_quote = 'AUD' then
+    select bid into v_rate from public.market_quotes where symbol = 'AUDUSD' and bid > 0;
+  elsif v_quote = 'NZD' then
+    select bid into v_rate from public.market_quotes where symbol = 'NZDUSD' and bid > 0;
+  elsif v_quote = 'CAD' then
+    select 1 / bid into v_rate from public.market_quotes where symbol = 'USDCAD' and bid > 0;
+  elsif v_quote = 'CHF' then
+    select 1 / bid into v_rate from public.market_quotes where symbol = 'USDCHF' and bid > 0;
+  else
+    raise exception 'Unsupported quote currency for %.', p_symbol;
+  end if;
+
+  if v_rate is null or v_rate <= 0 then
+    raise exception 'Exchange rate is unavailable right now. Try again in a moment.';
+  end if;
+
+  return v_rate;
+end;
+$$;
+
+revoke all on function public._quote_to_usd(text) from public, anon, authenticated;
+
 -- Internal settle: writes history, removes the position and applies P/L.
 create or replace function public._settle_position(
   p_position_id uuid,
@@ -188,6 +266,7 @@ as $$
 declare
   v_pos public.positions%rowtype;
   v_pnl numeric;
+  v_rate numeric;
 begin
   select *
     into v_pos
@@ -199,11 +278,13 @@ begin
     return null;
   end if;
 
+  v_rate := public._quote_to_usd(v_pos.symbol);
   v_pnl := round(
     (p_close_price - v_pos.open_price)
       * case when v_pos.side = 'buy' then 1 else -1 end
       * v_pos.lots
-      * v_pos.contract_size,
+      * v_pos.contract_size
+      * v_rate,
     2
   );
 
@@ -292,7 +373,11 @@ begin
     end if;
   end if;
 
-  v_margin := round(p_lots * v_inst.contract_size * v_price / p_leverage, 2);
+  v_margin := round(
+    p_lots * v_inst.contract_size * v_price / p_leverage
+      * public._quote_to_usd(p_symbol),
+    2
+  );
 
   select balance into v_balance from public.profiles where id = v_user for update;
   if v_balance is null then
@@ -504,7 +589,11 @@ begin
     end if;
   end if;
 
-  v_margin := round(p_lots * v_inst.contract_size * v_entry / p_leverage, 2);
+  v_margin := round(
+    p_lots * v_inst.contract_size * v_entry / p_leverage
+      * public._quote_to_usd(p_symbol),
+    2
+  );
 
   select balance into v_balance from public.profiles where id = v_user for update;
   if v_balance is null then
@@ -708,7 +797,11 @@ begin
       from public.market_quotes q
      where q.symbol = v_order.symbol;
 
-    v_margin := round(v_order.lots * v_order.contract_size * v_fill / v_order.leverage, 2);
+    v_margin := round(
+      v_order.lots * v_order.contract_size * v_fill / v_order.leverage
+        * public._quote_to_usd(v_order.symbol),
+      2
+    );
 
     select balance into v_balance from public.profiles where id = v_order.user_id for update;
     select coalesce(sum(used_margin), 0) into v_used
@@ -782,9 +875,9 @@ begin
 
       select
         coalesce(sum(
-          case when p.side = 'buy'
-               then (q.bid - p.open_price) else (p.open_price - q.ask) end
-          * p.lots * p.contract_size
+          (case when p.side = 'buy'
+               then (q.bid - p.open_price) else (p.open_price - q.ask) end)
+          * p.lots * p.contract_size * public._quote_to_usd(p.symbol)
         ), 0),
         coalesce(sum(p.used_margin), 0)
         into v_floating, v_used_total
@@ -806,7 +899,7 @@ begin
        order by
          (case when p.side = 'buy'
                then (q.bid - p.open_price) else (p.open_price - q.ask) end)
-         * p.lots * p.contract_size asc
+         * p.lots * p.contract_size * public._quote_to_usd(p.symbol) asc
        limit 1;
 
       exit when not found;
@@ -847,6 +940,8 @@ grant execute on function public.process_live_ticks(jsonb) to service_role;
 
 -- Table privileges (explicit so the worker and the app never depend on
 -- project-level default grants).
-grant select on public.instruments, public.market_quotes, public.pending_orders to authenticated;
+grant select on public.instruments, public.market_quotes, public.candles,
+  public.pending_orders to authenticated;
 grant select, insert, update, delete on public.instruments, public.market_quotes,
-  public.pending_orders, public.positions, public.trade_history to service_role;
+  public.candles, public.pending_orders, public.positions, public.trade_history
+  to service_role;

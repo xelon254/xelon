@@ -22,9 +22,14 @@ import {
   setLeverage,
   useLeverage,
 } from "@/lib/hooks/use-leverage";
+import { useMarketData } from "@/lib/hooks/use-market-data";
 import type { Quote } from "@/lib/services/types";
 import { getInstrument } from "@/lib/mock/markets";
-import { marginRequired, pipValuePerLot } from "@/lib/trading/calc";
+import {
+  marginRequired,
+  pipValuePerLot,
+  quoteToUsd,
+} from "@/lib/trading/calc";
 import {
   PENDING_ORDER_TYPES,
   isStopLimitType,
@@ -96,6 +101,7 @@ function defaultLevels(
 
 export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   const instrument = getInstrument(symbol);
+  const { quotes } = useMarketData();
   const { placeOrder, placePendingOrder, mode } = useExecution();
   const leverage = useLeverage();
   const draft = usePendingDraft();
@@ -136,10 +142,12 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
       ? limitValue ?? triggerValue
       : triggerValue
     : price;
+  const usdRate = quoteToUsd(instrument, quotes);
   const exposure = validLots
     ? lotsValue *
       instrument.contractSize *
-      (pendingType ? entryPrice || price : price)
+      (pendingType ? entryPrice || price : price) *
+      usdRate
     : 0;
   const margin = validLots
     ? marginRequired(
@@ -147,9 +155,10 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
         lotsValue,
         pendingType ? entryPrice || price : price,
         leverage,
+        quotes,
       )
     : 0;
-  const pipValue = pipValuePerLot(instrument);
+  const pipValue = pipValuePerLot(instrument) * usdRate;
 
   const potential = useMemo(
     () => (validLots ? pipValue * lotsValue * 20 : 0),

@@ -30,7 +30,7 @@ import { useAccount } from "@/lib/hooks/use-account";
 import { useExecution } from "@/lib/hooks/use-execution";
 import { useMarketData } from "@/lib/hooks/use-market-data";
 import { getInstrument } from "@/lib/mock/markets";
-import { positionPnl } from "@/lib/trading/calc";
+import { positionPnl, quoteToUsd } from "@/lib/trading/calc";
 import type { Quotes } from "@/lib/services/types";
 import type { Position } from "@/lib/trading/types";
 import { useFlash } from "@/lib/hooks/use-flash";
@@ -58,6 +58,7 @@ function pnlFor(position: Position, quotes: Quotes): number {
     position,
     closePriceFor(position, quotes),
     instrument.contractSize,
+    quoteToUsd(instrument, quotes),
   );
 }
 
@@ -76,7 +77,12 @@ function PositionRow({
       ? quote.bid
       : quote.ask
     : position.openPrice;
-  const pnl = positionPnl(position, currentPrice, instrument.contractSize);
+  const pnl = positionPnl(
+    position,
+    currentPrice,
+    instrument.contractSize,
+    quoteToUsd(instrument, quotes),
+  );
   const flash = useFlash(pnl);
   const positive = pnl >= 0;
   const pending = Boolean(position.pendingUntil && position.pendingUntil > Date.now());

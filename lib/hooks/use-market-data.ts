@@ -91,53 +91,68 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
     ],
   );
 
-  const [remote, setRemote] = useState<Candle[] | null>(null);
-  const [live, setLive] = useState(false);
+  const [remote, setRemote] = useState<{
+    key: string;
+    candles: Candle[];
+  } | null>(null);
   const [loading, setLoading] = useState(services.mode === "live");
+  const anchorForFetch = useRef(effectiveAnchor);
+  anchorForFetch.current = effectiveAnchor;
+  const requestKey = `${services.mode}|${symbol}|${granularity}|${count}`;
 
   useEffect(() => {
     let cancelled = false;
+    let timer: number | null = null;
     setLoading(services.mode === "live");
 
-    services.marketData
-      .fetchCandles({
-        symbol,
-        lastPrice: effectiveAnchor,
-        count,
-        intervalSec,
-        volatility,
-        granularity,
-      })
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-        if (result.live) {
-          setRemote(result.candles);
-          setLive(true);
-        }
-      })
-      .catch(() => {
-        // Keep the deterministic fallback candles.
-      })
-      .finally(() => {
-        if (!cancelled) {
+    const load = (initial: boolean) => {
+      services.marketData
+        .fetchCandles({
+          symbol,
+          lastPrice: anchorForFetch.current,
+          count,
+          intervalSec,
+          volatility,
+          granularity,
+        })
+        .then((result) => {
+          if (cancelled) {
+            return;
+          }
+          if (result.live) {
+            setRemote({ key: requestKey, candles: result.candles });
+          }
+        })
+        .catch(() => {
+          // Keep the deterministic fallback candles.
+        })
+        .finally(() => {
+          if (cancelled || !initial) {
+            return;
+          }
           setLoading(false);
-        }
-      });
+          if (services.mode === "live") {
+            timer = window.setInterval(() => load(false), 5000);
+          }
+        });
+    };
+
+    load(true);
 
     return () => {
       cancelled = true;
+      if (timer !== null) {
+        window.clearInterval(timer);
+      }
     };
-  }, [
-    services,
-    symbol,
-    effectiveAnchor,
-    count,
-    intervalSec,
-    volatility,
-    granularity,
-  ]);
+  }, [services, requestKey, symbol, count, intervalSec, volatility, granularity]);
 
-  return { candles: remote ?? fallback, live, loading };
+  const liveCandles =
+    remote && remote.key === requestKey ? remote.candles : null;
+
+  return {
+    candles: liveCandles ?? fallback,
+    live: liveCandles !== null,
+    loading,
+  };
 }

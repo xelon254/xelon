@@ -139,6 +139,7 @@ export function PriceChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const lastCandleRef = useRef<Candle | null>(null);
+  const fittedIntervalRef = useRef<number | null>(null);
   const overlaysRef = useRef<Map<string, OverlayEntry>>(new Map());
   const draggingRef = useRef<DragState | null>(null);
   const previewLineRef = useRef<IPriceLine | null>(null);
@@ -501,8 +502,13 @@ export function PriceChart({
 
     series.setData(data);
     lastCandleRef.current = candles[candles.length - 1];
-    chartRef.current?.timeScale().fitContent();
-  }, [candles, isLight]);
+    // Refitting on every refresh would undo the user's zoom while live
+    // candles poll in; only fit when the timeframe changes or on first load.
+    if (fittedIntervalRef.current !== intervalSec) {
+      fittedIntervalRef.current = intervalSec;
+      chartRef.current?.timeScale().fitContent();
+    }
+  }, [candles, isLight, intervalSec]);
 
   useEffect(() => {
     const chart = chartRef.current;

@@ -71,7 +71,7 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | Profiles table + RLS | **Real** — schema provided in `supabase/schema.sql`; editable from `/dashboard/settings` |
 | Session persistence ("Remember me" = 30-day cookie) | **Real** |
 | Prices, spreads, 24h changes | **Live** — written to `market_quotes` by `scripts/trading-worker.mjs` from the Deriv tick stream. Practice mode uses the local random walk in [`lib/services/demo/market-data.ts`](lib/services/demo/market-data.ts). |
-| Candlestick history | **Synthetic candles** — deterministic OHLC generator in [`lib/mock/ohlc.ts`](lib/mock/ohlc.ts), scaled to the live price. Optional OANDA practice candles through `app/api/candles/route.ts`. |
+| Candlestick history | **Live** — OHLC aggregated by `scripts/trading-worker.mjs` from the same Deriv ticks that price executions (`public.candles`), served by `app/api/candles/route.ts`. Practice mode uses the deterministic generator in [`lib/mock/ohlc.ts`](lib/mock/ohlc.ts). |
 | Account balance, margin, equity, P&L | **Live**: `profiles.balance`, `positions`, `trade_history`, and `pending_orders` in Supabase, updated only by security-definer RPCs. **Practice**: localStorage starting at $100,000. |
 | Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
 | Quick Trade | **Real execution** — live orders call `open_live_position`; margin is checked server-side and the fill price comes from the latest stored quote. Practice orders fill locally. |
@@ -111,13 +111,13 @@ Quotes and account state follow `NEXT_PUBLIC_DATA_MODE` (see above). News and ca
 | Feed | Source | Env | Notes |
 | --- | --- | --- | --- |
 | Ticks | Deriv WebSocket (`wss://ws.derivws.com/websockets/v3?app_id=1089`) | `NEXT_PUBLIC_DATA_MODE=live` | Subscribes to `frxEURUSD`…`frxXAGUSD`; ask is derived from the quote plus each instrument's spread. Exponential backoff (1s, 2s, 4s, capped at 30s), then falls back to the demo stream after 3 consecutive failures with one console warning. |
-| Candles | Synthetic in both modes | — | Live mode uses the same deterministic generator for now; the OANDA proxy (`app/api/candles/route.ts`, `OANDA_API_TOKEN`, server-only) is the intended future source. |
+| Candles | Worker-built from Deriv ticks | — | `scripts/trading-worker.mjs` backfills history with `ticks_history` on start and aggregates live ticks into `public.candles` (M5/M15/H1/H4/D); `app/api/candles/route.ts` serves them to the chart. |
 | News | ForexFactory via rss2json | `NEXT_PUBLIC_USE_LIVE_DATA=true` | Falls back to three static headlines. |
 | Calendar | faireconomy weekly JSON | `NEXT_PUBLIC_USE_LIVE_DATA=true` | Falls back to a static this-week schedule. |
 
 Responses are cached in `sessionStorage` for 60 seconds and fetched client-side with `AbortController`. Keep the flags off for deterministic demos.
 
-> **Why OANDA is proxied:** a `NEXT_PUBLIC_*` OANDA token would be bundled into client JavaScript. The server route keeps it private, at the cost of one extra hop.
+> **Why candles live in Postgres:** the worker writes them from the execution feed, so the chart matches fills and works for Deriv synthetics that third-party providers do not carry.
 
 ### Live trading engine
 
@@ -313,7 +313,7 @@ The UI ships with a persisted light and dark theme, implemented with [`next-them
 
 ```
 app/
-  api/candles/route.ts          # server-side OANDA proxy (optional)
+  api/candles/route.ts          # serves worker-built candles from Postgres
   auth/callback/route.ts        # PKCE code + token_hash exchange
   auth/signout/route.ts         # POST sign-out, clears session cookies
   dashboard/                    # protected shell + overview/markets/wallet/history/settings
@@ -354,5 +354,5 @@ Design tokens live in `app/globals.css` as HSL CSS variables with light values i
 - In `demo` mode, trading state (balance, positions, history, favorites, notification reads) lives in the browser's `localStorage`; it is per-device and resets when site data is cleared. It is not synced across tabs.
 - Practice quotes are generated locally per browser tab, so two tabs will not agree on prices. In `live` mode the worker writes one quote per instrument that every browser reads.
 - Live execution and pending orders require `supabase/live-trading.sql` and a running worker with fresh quotes (≤20 s old). Without the worker the app shows “Market data is unavailable right now.” Vercel cannot host the worker; run it on the VPS.
-- Candles are synthetic in both modes and scaled to the live price. Candle history does not come from Deriv or OANDA unless `OANDA_API_TOKEN` is configured.
+- Live candles come from the worker (`public.candles`, re-run `supabase/live-trading.sql` to create the table) and match the execution feed; Practice mode keeps synthetic candles scaled to the live price.
 - KYC and automated payouts are out of scope; deposits and withdrawals are approved by an admin.

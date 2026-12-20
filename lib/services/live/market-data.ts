@@ -109,10 +109,27 @@ class LiveMarketDataService implements MarketDataService {
     });
 
   fetchCandles = async (request: CandleRequest): Promise<CandleResult> => {
-    // The OANDA practice API (see app/api/candles/route.ts) is the intended
-    // future source. Until execution and entitlements land, live mode uses
-    // the same generated candles as demo mode.
-    return { candles: this.getCandles(request), live: false };
+    try {
+      const params = new URLSearchParams({
+        symbol: request.symbol,
+        granularity: request.granularity,
+        count: String(request.count),
+      });
+      const response = await fetch(`/api/candles?${params.toString()}`, {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        return { candles: this.getCandles(request), live: false };
+      }
+      const payload = (await response.json()) as { candles?: Candle[] };
+      const candles = Array.isArray(payload.candles) ? payload.candles : [];
+      if (candles.length === 0) {
+        return { candles: this.getCandles(request), live: false };
+      }
+      return { candles, live: true };
+    } catch {
+      return { candles: this.getCandles(request), live: false };
+    }
   };
 
   private start(): void {
