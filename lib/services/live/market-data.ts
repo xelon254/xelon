@@ -4,10 +4,7 @@ import {
   instruments,
 } from "@/lib/mock/markets";
 import { generateCandles } from "@/lib/mock/ohlc";
-import {
-  buildInitialQuotes,
-  createDemoMarketDataService,
-} from "@/lib/services/demo/market-data";
+import { buildInitialQuotes } from "@/lib/services/demo/market-data";
 import type {
   Candle,
   CandleRequest,
@@ -20,19 +17,16 @@ import type {
 // Legacy host (ws.derivws.com) is retired: it now answers 520 at the edge.
 const DERIV_WS_URL = "wss://api.derivws.com/trading/v1/options/ws/public";
 const MAX_BACKOFF_MS = 30_000;
+const QUOTE_REFRESH_MS = 30_000;
 
+// Hydration snapshot only; replaced on mount by the worker's real quotes.
 const INITIAL_QUOTES = buildInitialQuotes();
-
-const INITIAL_PREVIOUS_CLOSE: Record<string, number> = Object.fromEntries(
-  instruments.map((instrument) => [
-    instrument.symbol,
-    instrument.bid / (1 + instrument.changePct / 100),
-  ]),
-);
 
 type DerivTick = {
   symbol: string;
-  quote: number;
+  quote?: number;
+  bid?: number;
+  ask?: number;
 };
 
 type DerivTickMessage = {
@@ -52,7 +46,10 @@ function isDerivTickMessage(value: unknown): value is DerivTickMessage {
   if (!isRecord(tick)) {
     return false;
   }
-  return typeof tick.symbol === "string" && typeof tick.quote === "number";
+  if (typeof tick.symbol !== "string") {
+    return false;
+  }
+  return typeof tick.bid === "number" || typeof tick.quote === "number";
 }
 
 function round(value: number, precision: number): number {
@@ -60,25 +57,23 @@ function round(value: number, precision: number): number {
 }
 
 /**
- * Live quotes from the Deriv tick stream. A simulated feed runs underneath so
- * every instrument keeps moving even before (or instead of) a live tick, and
- * live ticks override the simulation per symbol. The socket reconnects with
- * capped backoff and never blanks the UI.
+ * Live quotes from Deriv. Symbols receive live ticks only while their market
+ * is open, so every symbol is subscribed individually (a closed-market error
+ * on one symbol would otherwise reject a combined request). The worker's
+ * market_quotes table seeds and backfills the rest — no simulated prices are
+ * mixed in, so closed markets stay frozen at their last real quote.
  */
 class LiveMarketDataService implements MarketDataService {
   readonly mode = "live" as const;
 
   private quotes: Quotes = INITIAL_QUOTES;
-  private simQuotes: Quotes = INITIAL_QUOTES;
+  private serverQuotes: Quotes = {};
   private liveQuotes: Quotes = {};
-  private readonly previousClose: Record<string, number> = {
-    ...INITIAL_PREVIOUS_CLOSE,
-  };
+  private previousClose: Record<string, number> = {};
   private readonly listeners = new Set<(quotes: Quotes) => void>();
-  private simulator: MarketDataService | null = null;
-  private unsubscribeSimulator: (() => void) | null = null;
   private socket: WebSocket | null = null;
   private retryTimer: number | null = null;
+  private refreshTimer: number | null = null;
   private failures = 0;
   private stopped = true;
 
@@ -139,22 +134,66 @@ class LiveMarketDataService implements MarketDataService {
     this.stopped = false;
     this.failures = 0;
 
-    if (!this.simulator) {
-      const demo = createDemoMarketDataService();
-      this.simulator = demo;
-      this.simQuotes = demo.getQuotes();
-      this.unsubscribeSimulator = demo.subscribeQuotes((quotes) => {
-        this.simQuotes = quotes;
-        this.recompute();
-      });
-    }
-
     this.recompute();
+    void this.refreshQuotes();
+    this.refreshTimer = window.setInterval(() => {
+      void this.refreshQuotes();
+    }, QUOTE_REFRESH_MS);
     this.connect();
   }
 
+  private async refreshQuotes(): Promise<void> {
+    try {
+      const response = await fetch("/api/quotes", { cache: "no-store" });
+      if (!response.ok) {
+        return;
+      }
+      const payload = (await response.json()) as {
+        quotes?: Record<string, { bid: number; ask: number; changePct: number }>;
+      };
+      if (!payload.quotes) {
+        return;
+      }
+
+      const next: Quotes = {};
+      for (const instrument of instruments) {
+        const row = payload.quotes[instrument.symbol];
+        if (!row || !Number.isFinite(row.bid) || row.bid <= 0) {
+          continue;
+        }
+        const bid = round(row.bid, instrument.precision);
+        const rawAsk = Number.isFinite(row.ask) && row.ask >= row.bid ? row.ask : row.bid;
+        const ask = round(rawAsk, instrument.precision);
+        next[instrument.symbol] = {
+          symbol: instrument.symbol,
+          bid,
+          ask,
+          spread: Math.max(0, rawAsk - row.bid),
+          changePct: Number.isFinite(row.changePct) ? row.changePct : 0,
+          precision: instrument.precision,
+        };
+        if (
+          Number.isFinite(row.changePct) &&
+          row.changePct > -100 &&
+          row.changePct !== 0
+        ) {
+          this.previousClose[instrument.symbol] =
+            row.bid / (1 + row.changePct / 100);
+        }
+      }
+      this.serverQuotes = next;
+      this.recompute();
+    } catch {
+      // Keep the last known quotes; live ticks still update open markets.
+    }
+  }
+
   private recompute(): void {
-    this.quotes = { ...this.simQuotes, ...this.liveQuotes };
+    this.quotes = {
+      ...INITIAL_QUOTES,
+      ...this.serverQuotes,
+      ...this.liveQuotes,
+    };
     this.emit();
   }
 
@@ -174,12 +213,14 @@ class LiveMarketDataService implements MarketDataService {
 
     socket.onopen = () => {
       this.failures = 0;
-      socket.send(
-        JSON.stringify({
-          ticks: instruments.map(derivSymbolFor),
-          subscribe: 1,
-        }),
-      );
+      // Deriv rejects a combined request when any symbol's market is closed,
+      // so each symbol is subscribed on its own.
+      for (const instrument of instruments) {
+        socket.send(
+          JSON.stringify({ ticks: derivSymbolFor(instrument), subscribe: 1 }),
+        );
+      }
+      void this.refreshQuotes();
     };
 
     socket.onmessage = (event) => {
@@ -189,23 +230,41 @@ class LiveMarketDataService implements MarketDataService {
       } catch {
         return;
       }
+      if (isRecord(payload) && payload.error) {
+        return;
+      }
       if (!isDerivTickMessage(payload)) {
         return;
       }
 
-      const instrument = instrumentFromDerivSymbol(payload.tick.symbol);
+      const tick = payload.tick;
+      const instrument = instrumentFromDerivSymbol(tick.symbol);
       if (!instrument) {
         return;
       }
 
+      const rawBid = typeof tick.bid === "number" ? tick.bid : tick.quote;
+      if (typeof rawBid !== "number" || !Number.isFinite(rawBid) || rawBid <= 0) {
+        return;
+      }
+      const rawAsk =
+        typeof tick.ask === "number" && tick.ask >= rawBid
+          ? tick.ask
+          : rawBid + instrument.spread;
+      const bid = round(rawBid, instrument.precision);
+      const ask = round(rawAsk, instrument.precision);
+
       const symbol = instrument.symbol;
-      const bid = payload.tick.quote;
-      const previous = this.previousClose[symbol] ?? bid;
+      let previous = this.previousClose[symbol];
+      if (!previous || previous <= 0) {
+        previous = bid;
+        this.previousClose[symbol] = previous;
+      }
       const quote: Quote = {
         symbol,
         bid,
-        ask: round(bid + instrument.spread, instrument.precision),
-        spread: instrument.spread,
+        ask,
+        spread: Math.max(0, rawAsk - rawBid),
         changePct: ((bid - previous) / previous) * 100,
         precision: instrument.precision,
       };
@@ -252,13 +311,13 @@ class LiveMarketDataService implements MarketDataService {
       window.clearTimeout(this.retryTimer);
       this.retryTimer = null;
     }
-    if (this.unsubscribeSimulator) {
-      this.unsubscribeSimulator();
-      this.unsubscribeSimulator = null;
+    if (this.refreshTimer !== null) {
+      window.clearInterval(this.refreshTimer);
+      this.refreshTimer = null;
     }
-    this.simulator = null;
-    this.simQuotes = INITIAL_QUOTES;
+    this.serverQuotes = {};
     this.liveQuotes = {};
+    this.previousClose = {};
 
     const socket = this.socket;
     if (socket) {

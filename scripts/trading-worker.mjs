@@ -319,7 +319,7 @@ function connect() {
       return;
     }
     const tick = payload?.tick;
-    if (!tick || typeof tick.symbol !== "string" || typeof tick.quote !== "number") {
+    if (!tick || typeof tick.symbol !== "string") {
       return;
     }
     const symbol = subs.get(tick.symbol);
@@ -327,15 +327,25 @@ function connect() {
     const meta = instruments.get(symbol);
     if (!meta) return;
 
-    const bid = tick.quote;
-    if (!firstBid.has(symbol)) firstBid.set(symbol, bid);
-    const first = firstBid.get(symbol) || bid;
-    const price = round(bid, meta.precision);
+    const rawBid = typeof tick.bid === "number" ? tick.bid : tick.quote;
+    if (typeof rawBid !== "number" || !Number.isFinite(rawBid)) return;
+    const rawAsk =
+      typeof tick.ask === "number" && tick.ask >= rawBid
+        ? tick.ask
+        : rawBid + meta.spread;
+
+    const bid = round(rawBid, meta.precision);
+    if (!firstBid.has(symbol)) firstBid.set(symbol, rawBid);
+    const first = firstBid.get(symbol) || rawBid;
+    const price = bid;
     latest.set(symbol, {
       symbol,
       bid: price,
-      ask: round(bid + meta.spread, meta.precision),
-      change_pct: first > 0 ? Number((((bid - first) / first) * 100).toFixed(3)) : 0,
+      ask: round(rawAsk, meta.precision),
+      change_pct:
+        first > 0
+          ? Number((((rawBid - first) / first) * 100).toFixed(3))
+          : 0,
       updated_at: new Date().toISOString(),
     });
     recordCandle(symbol, price, Math.floor(Date.now() / 1000));
