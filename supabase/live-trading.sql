@@ -1,7 +1,7 @@
 -- Xelon Market — live trading engine
 --
 -- Run in the Supabase SQL editor after schema.sql, manual-deposits.sql,
--- admin-tools.sql and fund-flows.sql. Everything here is idempotent.
+-- admin-tools.sql, fund-flows.sql and kyc.sql. Everything here is idempotent.
 --
 -- Model: orders are CFD positions on the account's USD balance. Prices come
 -- from the market_quotes table, written every ~2s by scripts/trading-worker.mjs
@@ -338,6 +338,9 @@ begin
   if v_user is null then
     raise exception 'Sign in to trade.';
   end if;
+  if not public.has_approved_kyc() then
+    raise exception 'Identity verification required to trade. Verify your National ID under Verification first.';
+  end if;
   if p_side not in ('buy', 'sell') then
     raise exception 'Invalid order side.';
   end if;
@@ -523,6 +526,9 @@ begin
   if v_user is null then
     raise exception 'Sign in to trade.';
   end if;
+  if not public.has_approved_kyc() then
+    raise exception 'Identity verification required to trade. Verify your National ID under Verification first.';
+  end if;
   if p_type not in ('buy_limit','sell_limit','buy_stop','sell_stop','buy_stop_limit','sell_stop_limit') then
     raise exception 'Invalid pending order type.';
   end if;
@@ -638,6 +644,13 @@ declare
   v_side text;
   v_entry numeric;
 begin
+  if auth.uid() is null then
+    raise exception 'Sign in to trade.';
+  end if;
+  if not public.has_approved_kyc() then
+    raise exception 'Identity verification required to trade. Verify your National ID under Verification first.';
+  end if;
+
   select * into v_order
     from public.pending_orders
    where id = p_order_id
@@ -752,6 +765,12 @@ begin
   loop
     select * into v_order from public.pending_orders where id = v_rec.id for update;
     continue when not found;
+    if not exists (
+      select 1 from public.profiles p
+       where p.id = v_order.user_id and p.kyc_status = 'approved'
+    ) then
+      continue;
+    end if;
 
     select
       case when v_order.type like 'buy%' then q.ask else q.bid end

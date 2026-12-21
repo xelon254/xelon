@@ -85,6 +85,7 @@ export type TradeFailureReason =
   | "PENDING_ORDER_NOT_FOUND"
   | "INVALID_PRICE"
   | "INSUFFICIENT_MARGIN"
+  | "VERIFICATION_REQUIRED"
   | "SERVER_ERROR";
 
 export type TradeFailure = {

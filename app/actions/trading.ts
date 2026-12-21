@@ -17,18 +17,24 @@ const PENDING_TYPES: PendingOrderType[] = [
 
 export type LiveTradeFailure = {
   ok: false;
-  reason: "INSUFFICIENT_MARGIN" | "INVALID_PRICE" | "SERVER_ERROR";
+  reason:
+    | "INSUFFICIENT_MARGIN"
+    | "INVALID_PRICE"
+    | "VERIFICATION_REQUIRED"
+    | "SERVER_ERROR";
   message: string;
 };
 
 function failure(message: string): LiveTradeFailure {
   return {
     ok: false,
-    reason: /insufficient free margin/i.test(message)
-      ? "INSUFFICIENT_MARGIN"
-      : /must be|greater than|invalid|unknown|unavailable|sign in/i.test(message)
-        ? "INVALID_PRICE"
-        : "SERVER_ERROR",
+    reason: /verification required/i.test(message)
+      ? "VERIFICATION_REQUIRED"
+      : /insufficient free margin/i.test(message)
+        ? "INSUFFICIENT_MARGIN"
+        : /must be|greater than|invalid|unknown|unavailable|sign in/i.test(message)
+          ? "INVALID_PRICE"
+          : "SERVER_ERROR",
     message,
   };
 }

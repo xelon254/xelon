@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Zap } from "lucide-react";
+import Link from "next/link";
+import { ShieldAlert, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAccount } from "@/lib/hooks/use-account";
 import { useExecution } from "@/lib/hooks/use-execution";
 import {
   LEVERAGE_OPTIONS,
@@ -103,6 +105,9 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   const instrument = getInstrument(symbol);
   const { quotes } = useMarketData();
   const { placeOrder, placePendingOrder, mode } = useExecution();
+  const account = useAccount();
+  const verificationRequired =
+    mode === "live" && account.kycStatus !== "approved";
   const leverage = useLeverage();
   const draft = usePendingDraft();
   const marketDraft = useMarketDraft();
@@ -376,7 +381,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   }
 
   async function executeMarket(orderSide: TradeSide) {
-    if (placing) {
+    if (placing || verificationRequired) {
       return;
     }
     const levels = validatedLevels(orderSide);
@@ -416,7 +421,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   }
 
   async function executePending() {
-    if (!pendingType || placing) {
+    if (!pendingType || placing || verificationRequired) {
       return;
     }
     const levels = validatedLevels(pendingOrderSide(pendingType));
@@ -457,6 +462,9 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
   }
 
   function handleMarketButtonClick(nextSide: TradeSide) {
+    if (verificationRequired) {
+      return;
+    }
     if (nextSide !== marketSide) {
       setStopLoss("");
       setTakeProfit("");
@@ -479,6 +487,10 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (verificationRequired) {
+      return;
+    }
 
     if (pendingType) {
       if (!validatedLevels(side)) {
@@ -533,6 +545,35 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
 
       <CardContent className="flex flex-1 flex-col">
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          {verificationRequired ? (
+            <div className="flex gap-2.5 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2.5">
+              <ShieldAlert
+                className="mt-0.5 h-4 w-4 shrink-0 text-brand"
+                aria-hidden="true"
+              />
+              <div className="text-[11px] leading-relaxed">
+                <p className="font-semibold text-foreground">
+                  {account.kycStatus === "pending"
+                    ? "Verification under review"
+                    : "Verify your identity to trade live"}
+                </p>
+                <p className="mt-0.5 text-muted-foreground">
+                  {account.kycStatus === "pending"
+                    ? "Live orders unlock as soon as your National ID is approved. You can still close positions, adjust stops and cancel pending orders."
+                    : "Complete National ID verification before opening live positions or placing pending orders. You can still close positions, adjust stops and cancel pending orders."}
+                </p>
+                <Link
+                  href="/dashboard/verification"
+                  className="mt-1 inline-flex font-medium text-brand hover:underline"
+                >
+                  {account.kycStatus === "pending"
+                    ? "View verification status"
+                    : "Verify now"}
+                </Link>
+              </div>
+            </div>
+          ) : null}
+
           {oneClick ? (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-primary/45 bg-primary/10 px-3 py-2.5">
               <div className="flex items-center gap-2.5">
@@ -561,7 +602,8 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             <button
               type="button"
               onClick={handleOneClickToggle}
-              className="group flex w-full items-center justify-between gap-3 rounded-lg border border-dashed border-primary/45 bg-primary/[0.05] px-3 py-3 text-left transition-colors hover:border-primary/70 hover:bg-primary/10"
+              disabled={verificationRequired}
+              className="group flex w-full items-center justify-between gap-3 rounded-lg border border-dashed border-primary/45 bg-primary/[0.05] px-3 py-3 text-left transition-colors hover:border-primary/70 hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <div className="flex items-center gap-2.5">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-primary/45 bg-primary/10 text-brand">
@@ -673,8 +715,9 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 type="button"
                 onClick={() => handleMarketButtonClick("buy")}
                 aria-pressed={marketSide === "buy"}
+                disabled={verificationRequired}
                 className={cn(
-                  "h-10 rounded-lg border text-[13px] font-semibold transition-colors",
+                  "h-10 rounded-lg border text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                   marketSide === "buy"
                     ? "border-primary bg-primary text-primary-foreground shadow-[0_4px_16px_-6px_rgba(255,207,1,0.6)]"
                     : "border-line text-muted-foreground hover:border-line/80 hover:text-foreground",
@@ -686,8 +729,9 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 type="button"
                 onClick={() => handleMarketButtonClick("sell")}
                 aria-pressed={marketSide === "sell"}
+                disabled={verificationRequired}
                 className={cn(
-                  "h-10 rounded-lg border text-[13px] font-semibold transition-colors",
+                  "h-10 rounded-lg border text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                   marketSide === "sell"
                     ? "border-loss bg-loss text-background shadow-[0_4px_16px_-6px_rgba(255,90,90,0.55)]"
                     : "border-line text-muted-foreground hover:border-line/80 hover:text-foreground",
@@ -861,6 +905,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             type="submit"
             variant={side === "buy" ? "default" : "destructive"}
             className="h-10 w-full"
+            disabled={verificationRequired || placing}
           >
             {pendingType
               ? `Place ${typeLabel}`
