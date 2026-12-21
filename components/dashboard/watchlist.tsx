@@ -53,7 +53,7 @@ export function Watchlist({
           <CardDescription className="text-xs">
             {query
               ? `${visible.length} result${visible.length === 1 ? "" : "s"} for “${query}”`
-              : `${watchlistSymbols.length} instruments · click to load the chart`}
+              : "Click a market to load the chart"}
           </CardDescription>
         </div>
       </CardHeader>

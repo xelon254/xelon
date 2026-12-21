@@ -90,8 +90,7 @@ export function MarketsView() {
             All markets
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {instruments.length} instruments across forex, metals, crypto and
-            synthetics · zero spreads.
+            Forex, metals, crypto and synthetics · zero spreads.
           </p>
         </div>
         <div className="flex items-center gap-2">

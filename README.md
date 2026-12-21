@@ -86,7 +86,7 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 
 All simulated data lives in one place, marked `// MOCK — replace with real feed`:
 
-- `lib/mock/markets.ts` — 24 instruments (forex, metals, crypto, synthetics) with pip size, contract size, and starting quotes
+- `lib/mock/markets.ts` — instruments (forex, metals, crypto, synthetics) with pip size, contract size, and starting quotes
 - `lib/mock/account.ts` — practice account seed values
 - `lib/mock/ohlc.ts` — deterministic candle generator
 - `lib/services/demo/market-data.ts` — client-side quote simulation used by the demo adapter

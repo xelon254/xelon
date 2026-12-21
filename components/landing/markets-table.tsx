@@ -35,7 +35,7 @@ export function MarketsTable() {
           <div className="max-w-xl">
             <p className="eyebrow">Markets</p>
             <h2 className="mt-3 text-[2rem] font-semibold leading-[1.05] sm:text-[2.5rem]">
-              One account. {instruments.length} markets.
+              One account. Every market.
             </h2>
             <p className="mt-4 text-pretty text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
               Forex, metals, crypto, and synthetic indices — all with

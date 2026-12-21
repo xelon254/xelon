@@ -8,12 +8,11 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { instruments } from "@/lib/mock/markets";
 
 const proofPoints = [
   {
     icon: ChartCandlestick,
-    label: `${instruments.length} markets across 4 asset classes`,
+    label: "Markets across 4 asset classes",
   },
   { icon: Gauge, label: "Leverage 1:1 to 1:2000" },
   { icon: BadgeCheck, label: "Zero-spread pricing" },
