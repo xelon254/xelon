@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BadgeCheck,
   ChartCandlestick,
   LayoutDashboard,
   Menu,
@@ -42,6 +43,7 @@ const navItems: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard, href: "/dashboard" },
   { label: "Markets", icon: ChartCandlestick, href: "/dashboard/markets" },
   { label: "Wallet", icon: Wallet, href: "/dashboard/wallet" },
+  { label: "Verification", icon: BadgeCheck, href: "/dashboard/verification" },
   { label: "History", icon: Receipt, href: "/dashboard/history" },
   { label: "Settings", icon: Settings, href: "/dashboard/settings" },
 ];
@@ -129,7 +131,7 @@ function SidebarBody({
   isAdmin: boolean;
   onNavigate?: () => void;
 }) {
-  const { positions, balance, mode } = useAccount();
+  const { positions, balance, mode, ready, kycStatus } = useAccount();
   const { quotes } = useMarketData();
   const leverage = useLeverage();
   const usedMargin = positions.reduce((total, position) => {
@@ -184,6 +186,44 @@ function SidebarBody({
             <p className="mt-2 text-[10px] text-muted-foreground/60">
               {mode === "live" ? "Live account · USD" : "Practice account · USD"}
             </p>
+            {mode === "live" ? (
+              <div className="mt-2.5 flex items-center justify-between border-t border-line/70 pt-2.5">
+                <span className="text-[11px] text-muted-foreground">
+                  Verification
+                </span>
+                <Link
+                  href="/dashboard/verification"
+                  onClick={onNavigate}
+                  aria-label="Open identity verification"
+                  className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Badge
+                    variant={
+                      !ready
+                        ? "outline"
+                        : kycStatus === "approved"
+                          ? "success"
+                          : kycStatus === "pending"
+                            ? "warning"
+                            : kycStatus === "rejected"
+                              ? "destructive"
+                              : "outline"
+                    }
+                    className="px-1.5 py-0 text-[9px] leading-4"
+                  >
+                    {!ready
+                      ? "Loading…"
+                      : kycStatus === "approved"
+                        ? "Verified"
+                        : kycStatus === "pending"
+                          ? "Under review"
+                          : kycStatus === "rejected"
+                            ? "Action needed"
+                            : "Required"}
+                  </Badge>
+                </Link>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>

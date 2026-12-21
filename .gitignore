@@ -31,3 +31,5 @@ yarn-error.log*
 # editor
 .vscode/
 .idea/
+# generated KYC scanner assets (copied from node_modules)
+/public/vendor/

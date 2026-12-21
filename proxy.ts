@@ -12,6 +12,6 @@ export const config = {
      * Run on everything except Next internals and static assets.
      * Auth cookies are refreshed and /dashboard/* is protected here.
      */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|vendor/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

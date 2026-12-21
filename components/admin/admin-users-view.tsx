@@ -39,6 +39,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  KYC_STATUS_LABELS,
+  type KycStatus,
+} from "@/lib/kyc/shared";
 import { formatMoney } from "@/lib/utils";
 
 export type AdminUserRow = {
@@ -47,8 +51,22 @@ export type AdminUserRow = {
   fullName: string | null;
   balanceUsd: number;
   isAdmin: boolean;
+  kycStatus: KycStatus;
   createdAt: string | null;
 };
+
+function kycBadgeVariant(status: KycStatus) {
+  if (status === "approved") {
+    return "success" as const;
+  }
+  if (status === "pending") {
+    return "warning" as const;
+  }
+  if (status === "rejected") {
+    return "destructive" as const;
+  }
+  return "outline" as const;
+}
 
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -259,6 +277,7 @@ export function AdminUsersView({
                   <TableHead className="text-right">Balance</TableHead>
                   <TableHead>Joined</TableHead>
                   <TableHead>Access</TableHead>
+                  <TableHead>KYC</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -297,6 +316,11 @@ export function AdminUsersView({
                         ) : (
                           <Badge variant="outline">User</Badge>
                         )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={kycBadgeVariant(row.kycStatus)}>
+                          {KYC_STATUS_LABELS[row.kycStatus]}
+                        </Badge>
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1.5">

@@ -4,6 +4,7 @@ import {
   AdminUsersView,
   type AdminUserRow,
 } from "@/components/admin/admin-users-view";
+import { isKycStatus } from "@/lib/kyc/shared";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ type ProfileRow = {
   full_name: string | null;
   balance: number | string | null;
   is_admin: boolean | null;
+  kyc_status: string | null;
   created_at: string | null;
 };
 
@@ -30,7 +32,7 @@ export default async function AdminUsersPage() {
 
   const { data } = await supabase
     .from("profiles")
-    .select("id, email, full_name, balance, is_admin, created_at")
+    .select("id, email, full_name, balance, is_admin, kyc_status, created_at")
     .order("created_at", { ascending: false })
     .limit(300);
 
@@ -40,6 +42,7 @@ export default async function AdminUsersPage() {
     fullName: row.full_name,
     balanceUsd: Number(row.balance ?? 0),
     isAdmin: row.is_admin === true,
+    kycStatus: isKycStatus(row.kyc_status) ? row.kyc_status : "unverified",
     createdAt: row.created_at,
   }));
 

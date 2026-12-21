@@ -1,3 +1,4 @@
+import type { KycStatus } from "@/lib/kyc/shared";
 import type {
   CloseReason,
   ClosedPosition,
@@ -114,6 +115,7 @@ export type PaymentFailureReason =
   | "INSUFFICIENT_FUNDS"
   | "INVALID_AMOUNT"
   | "INVALID_PHONE"
+  | "KYC_REQUIRED"
   | "UNKNOWN";
 
 export type PaymentResult =
@@ -199,6 +201,9 @@ export type MpesaCallbackBody = {
 export type AccountSnapshot = {
   ready: boolean;
   balance: number;
+  /** Identity verification state of the live account (KYC). */
+  kycStatus: KycStatus;
+  kycReason: string | null;
   positions: Position[];
   pendingOrders: PendingOrder[];
   closedPositions: ClosedPosition[];

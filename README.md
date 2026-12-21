@@ -76,11 +76,11 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
 | Quick Trade | **Real execution** — live orders call `open_live_position`; margin is checked server-side and the fill price comes from the latest stored quote. Practice orders fill locally. |
 | Close position | **Real** — live closes call `close_live_position`, which settles P&L and credits the balance in one transaction. |
-| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push when `MPESA_*` is configured; withdrawals are paid out after admin approval. **Practice**: simulated. |
+| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push when `MPESA_*` is configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
 | Google / Apple sign-in | **UI only** — buttons show a "coming soon" toast; OAuth flows are out of scope |
 | Markets, Wallet, History, Settings pages | **Implemented** — live quotes, funding, closed-trade log, profile/theme/notification preferences |
 | Contact form | **Real validation** — server action; delivers to `support.xelonmarkets@xelonmarkets.tech` through Resend when `RESEND_API_KEY` is set |
-| Admin | **Implemented** — manual deposit/withdrawal approvals, user management, audited balance adjustments at `/admin`. KYC is out of scope |
+| Admin | **Implemented** — manual deposit/withdrawal approvals, KYC review (`/admin/kyc`), user management, audited balance adjustments at `/admin`. |
 
 ### Mock data files
 
@@ -131,7 +131,7 @@ Set up:
 
 ```bash
 # 1. Run supabase/live-trading.sql in the Supabase SQL editor (after schema.sql,
-#    manual-deposits.sql, admin-tools.sql, and fund-flows.sql).
+#    manual-deposits.sql, admin-tools.sql, fund-flows.sql, and kyc.sql).
 
 # 2. On the server that will run the worker (VPS), from the project root:
 npm install
@@ -207,6 +207,18 @@ Run [`supabase/fund-flows.sql`](supabase/fund-flows.sql) once (after the two mig
 
 In live mode the Withdraw tab asks only for an M-Pesa number — no card or bank options — and shows “awaiting confirmation” until an admin approves it in `/admin/withdrawals`. Users can refresh the wallet, see pending and rejected requests inline, and receive notifications when a request changes state.
 
+### Identity verification (KYC)
+
+Live withdrawals are blocked until an admin approves the account holder's identity; deposits stay open and Practice mode is unaffected.
+
+1. The user opens **Verification** in the dashboard sidebar (or from the wallet banner / withdraw modal) and submits their full name, National ID number, date of birth, photos of the front and back of the National ID, and a selfie.
+2. Photos are checked in the browser before upload ([`lib/kyc/scan.ts`](lib/kyc/scan.ts)): resolution, brightness, contrast, and sharpness across all three; OCR keyword and readability checks for a National ID on the front and back (plus a warning if the ID number is not found in the OCR text); face detection on the selfie (one clear, large-enough face). Images are re-encoded to JPEG, which strips EXIF/GPS metadata. The scanner models are self-hosted from `public/vendor` (copied from `node_modules` by `scripts/prepare-kyc-assets.mjs` on `predev` / `prebuild`), so no CDN is used.
+3. [`app/api/kyc/route.ts`](app/api/kyc/route.ts) re-checks the uploaded JPEGs on the server (dimensions, image stats via `jpeg-js`), rejects ID numbers already used by another account, and blocks duplicate images (SHA-256 and perceptual hash) across accounts. Files go to the private `kyc-documents` storage bucket and a `pending` row is created in `kyc_submissions` (one open submission per user).
+4. Admins review submissions at `/admin/kyc`, open the ID photos through short-lived signed URLs, see the client and server check results, and approve or reject with a preset reason and optional note. Rejected users see the reason on the Verification page and can resubmit.
+5. [`review_kyc_submission`](supabase/kyc.sql) updates the submission and `profiles.kyc_status` / `kyc_reason` / `kyc_reviewed_at` in one transaction. The `withdrawal_requests` insert policy calls `has_approved_kyc()`, so withdrawals are also blocked at the database level, not just in the UI.
+
+Run [`supabase/kyc.sql`](supabase/kyc.sql) once (after `fund-flows.sql`; re-run it if `fund-flows.sql` is re-run, because that file recreates the withdrawal policies). It adds the profile KYC columns and a trigger that only lets admins change them, `kyc_submissions`, the private `kyc-documents` bucket with storage policies, `has_approved_kyc()`, and the `review_kyc_submission` RPC. Set `SUPABASE_SERVICE_ROLE_KEY` on the server (already required for admin user tools) for uploads and signed URLs. After pulling this feature, run `npm install` to install the scanner packages (`tesseract.js`, `@tesseract.js-data/eng`, `@vladmandic/face-api`, `jpeg-js`).
+
 Put real values in `.env.local` (gitignored). In production, add the same variables under Vercel → Project → Settings → Environment Variables. Never prefix the service-role key with `NEXT_PUBLIC_`.
 
 Run the `deposit_intents` table and `finalize_deposit` function from `supabase/schema.sql` before the first live deposit. The file is idempotent; re-run it after pulling schema changes (it adds `deposit_intents.credit_amount`).
@@ -217,7 +229,7 @@ The app and the price worker run on the same VPS. The app listens on `127.0.0.1:
 
 1. **DNS** — at your registrar, point the apex `A` record to the VPS IP (`191.215.47.158`) and create a `www` `CNAME` (or `A`) for the same host. Wait for propagation before requesting the certificate.
 2. **SSL** — `sudo certbot --nginx -d xelonmarkets.tech -d www.xelonmarkets.tech --redirect`.
-3. **nginx** — set `server_name xelonmarkets.tech www.xelonmarkets.tech;` and proxy `/` to `http://127.0.0.1:3000` with `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. Reload with `sudo nginx -t && sudo systemctl reload nginx`.
+3. **nginx** — set `server_name xelonmarkets.tech www.xelonmarkets.tech;` and proxy `/` to `http://127.0.0.1:3000` with `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. Add `client_max_body_size 24m;` so three KYC photos (up to 8 MB each) can be uploaded. Reload with `sudo nginx -t && sudo systemctl reload nginx`.
 4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, and `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too). Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon-app --update-env`.
 5. **Supabase Auth** — set Site URL to `https://xelonmarkets.tech` and add `https://xelonmarkets.tech/auth/callback` to Redirect URLs.
 6. **Email** — verify `xelonmarkets.tech` in Resend, then set `CONTACT_FROM_EMAIL="Xelon Market <support.xelonmarkets@xelonmarkets.tech>"` and keep `CONTACT_TO_EMAIL=support.xelonmarkets@xelonmarkets.tech`. Add the Resend DNS records (SPF/DKIM) at the same registrar.
@@ -335,12 +347,20 @@ components/
 lib/
   auth/                         # error mapping + redirect sanitizing
   hooks/                        # useMarketData/useExecution/useAccount + news, calendar, storage, flash
+  kyc/                          # shared limits/labels, image stats, browser scanner
   services/                     # typed adapters: types.ts, index.ts, demo/, live/
   mock/                         # markets, account, OHLC
   trading/                      # types + pip/margin/P&L math
   supabase/                     # browser/server clients, env, middleware
 public/brand/                   # XM mark + Xelon Market hero banner
-supabase/schema.sql
+public/vendor/                  # generated scanner assets (gitignored; built by scripts/prepare-kyc-assets.mjs)
+supabase/
+  schema.sql
+  manual-deposits.sql
+  admin-tools.sql
+  fund-flows.sql
+  live-trading.sql
+  kyc.sql
 proxy.ts
 ```
 
@@ -355,4 +375,4 @@ Design tokens live in `app/globals.css` as HSL CSS variables with light values i
 - Practice quotes are generated locally per browser tab, so two tabs will not agree on prices. In `live` mode the worker writes one quote per instrument that every browser reads.
 - Live execution and pending orders require `supabase/live-trading.sql` and a running worker with fresh quotes (≤20 s old). Without the worker the app shows “Market data is unavailable right now.” Vercel cannot host the worker; run it on the VPS.
 - Live candles come from the worker (`public.candles`, re-run `supabase/live-trading.sql` to create the table) and match the execution feed; Practice mode keeps synthetic candles scaled to the live price.
-- KYC and automated payouts are out of scope; deposits and withdrawals are approved by an admin.
+- Automated payouts are out of scope; deposits and withdrawals are approved by an admin. KYC is enforced for live withdrawals only after `supabase/kyc.sql` is run and `SUPABASE_SERVICE_ROLE_KEY` is set on the server (required for `kyc-documents` uploads and signed URLs); the scanner runs in the browser and its checks are assistive — admin review is the final decision.

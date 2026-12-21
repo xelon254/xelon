@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   ArrowUpFromLine,
+  BadgeCheck,
   Clock,
   ReceiptText,
   Users,
@@ -91,34 +92,45 @@ export default async function AdminOverviewPage() {
 
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [profilesResult, pendingResult, approvedResult, withdrawalsResult] =
-    await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, email, full_name, balance, is_admin, created_at")
-        .order("created_at", { ascending: false })
-        .limit(500),
-      supabase
-        .from("manual_deposits")
-        .select("id, user_id, amount, mpesa_receipt, created_at")
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(10),
-      supabase
-        .from("manual_deposits")
-        .select("credit_amount")
-        .eq("status", "approved")
-        .gte("processed_at", since),
-      supabase
-        .from("withdrawal_requests")
-        .select("amount")
-        .eq("status", "pending"),
-    ]);
+  const [
+    profilesResult,
+    pendingResult,
+    approvedResult,
+    withdrawalsResult,
+    kycResult,
+  ] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, email, full_name, balance, is_admin, created_at")
+      .order("created_at", { ascending: false })
+      .limit(500),
+    supabase
+      .from("manual_deposits")
+      .select("id, user_id, amount, mpesa_receipt, created_at")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(10),
+    supabase
+      .from("manual_deposits")
+      .select("credit_amount")
+      .eq("status", "approved")
+      .gte("processed_at", since),
+    supabase
+      .from("withdrawal_requests")
+      .select("amount")
+      .eq("status", "pending"),
+    supabase
+      .from("kyc_submissions")
+      .select("id")
+      .eq("status", "pending")
+      .limit(200),
+  ]);
 
   const profiles = (profilesResult.data ?? []) as ProfileRow[];
   const pending = (pendingResult.data ?? []) as PendingDeposit[];
   const approved = (approvedResult.data ?? []) as ApprovedDeposit[];
   const pendingWithdrawals = (withdrawalsResult.data ?? []) as PendingWithdrawal[];
+  const pendingKyc = kycResult.error ? 0 : (kycResult.data ?? []).length;
   const pendingWithdrawalUsd = pendingWithdrawals.reduce(
     (sum, row) => sum + Number(row.amount),
     0,
@@ -150,7 +162,7 @@ export default async function AdminOverviewPage() {
         </p>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label="Pending deposits"
           value={String(pending.length === 10 ? "10+" : pending.length)}
@@ -162,6 +174,12 @@ export default async function AdminOverviewPage() {
           value={String(pendingWithdrawals.length)}
           hint={`${formatMoney(pendingWithdrawalUsd)} awaiting payout`}
           icon={ArrowUpFromLine}
+        />
+        <StatCard
+          label="Pending KYC"
+          value={String(pendingKyc === 200 ? "200+" : pendingKyc)}
+          hint="Identity checks awaiting review"
+          icon={BadgeCheck}
         />
         <StatCard
           label="Approved · 30 days"

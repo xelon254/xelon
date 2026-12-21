@@ -1,5 +1,6 @@
 import { initiateDeposit } from "@/app/actions/mpesa";
 import { requestWithdrawal } from "@/app/actions/withdrawals";
+import { isKycStatus, type KycStatus } from "@/lib/kyc/shared";
 import { createClient } from "@/lib/supabase/client";
 import type {
   ClosedPosition,
@@ -28,6 +29,8 @@ const DELETED_NOTIFICATIONS_KEY = "xelon.deleted-notifications";
 const EMPTY_SNAPSHOT: AccountSnapshot = {
   ready: false,
   balance: 0,
+  kycStatus: "unverified",
+  kycReason: null,
   positions: [],
   pendingOrders: [],
   closedPositions: [],
@@ -192,6 +195,10 @@ function parseBalance(value: unknown): number {
     return 0;
   }
   return readNumber(value.balance) ?? 0;
+}
+
+function parseKycStatus(value: unknown): KycStatus {
+  return isKycStatus(value) ? value : "unverified";
 }
 
 function readStatus(value: unknown): FundRequestStatus | null {
@@ -446,7 +453,7 @@ class LiveAccountService implements AccountService {
       ] = await Promise.all([
           supabase
             .from("profiles")
-            .select("balance")
+            .select("balance, kyc_status, kyc_reason")
             .eq("id", user.id)
             .maybeSingle(),
           supabase
@@ -561,6 +568,10 @@ class LiveAccountService implements AccountService {
       this.setState({
         ready: true,
         balance: parseBalance(profileRow),
+        kycStatus: isRecord(profileRow)
+          ? parseKycStatus(profileRow.kyc_status)
+          : "unverified",
+        kycReason: isRecord(profileRow) ? readString(profileRow.kyc_reason) : null,
         positions,
         pendingOrders,
         closedPositions,

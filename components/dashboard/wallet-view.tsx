@@ -1,16 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Banknote,
   Clock3,
   CreditCard,
+  IdCard,
   LoaderCircle,
   Receipt,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   Smartphone,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -54,7 +57,8 @@ function statusBadge(request: FundRequest) {
 }
 
 export function WalletView() {
-  const { balance, transactions, requests, mode, refresh } = useAccount();
+  const { balance, transactions, requests, mode, kycStatus, kycReason, refresh } =
+    useAccount();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"deposit" | "withdraw">("deposit");
   const [refreshing, setRefreshing] = useState(false);
@@ -141,6 +145,68 @@ export function WalletView() {
         </Button>
       </div>
 
+      {mode === "live" && kycStatus !== "approved" ? (
+        <Card
+          className={cn(
+            "p-4",
+            kycStatus === "rejected"
+              ? "border-loss/30 bg-loss/[0.05]"
+              : kycStatus === "pending"
+                ? "border-amber-400/25 bg-amber-400/[0.05]"
+                : "border-primary/20 bg-primary/[0.04]",
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span
+                className={cn(
+                  "grid h-9 w-9 shrink-0 place-items-center rounded-lg border",
+                  kycStatus === "rejected"
+                    ? "border-loss/25 bg-loss/10 text-loss"
+                    : kycStatus === "pending"
+                      ? "border-amber-400/25 bg-amber-400/10 text-amber-300"
+                      : "border-primary/20 bg-primary/10 text-brand",
+                )}
+              >
+                {kycStatus === "rejected" ? (
+                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                ) : kycStatus === "pending" ? (
+                  <Clock3 className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <IdCard className="h-4 w-4" aria-hidden="true" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium">
+                  {kycStatus === "pending"
+                    ? "Verification under review"
+                    : kycStatus === "rejected"
+                      ? "Verification needs attention"
+                      : "Verify your identity to withdraw"}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {kycStatus === "pending"
+                    ? "Withdrawals stay locked until your National ID check is approved. Deposits remain open."
+                    : kycStatus === "rejected"
+                      ? kycReason ??
+                        "Your verification was not approved. Resubmit clear photos to unlock withdrawals."
+                      : "Deposits stay open. Upload your National ID (front and back) and a selfie to unlock withdrawals."}
+                </p>
+              </div>
+            </div>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/dashboard/verification">
+                {kycStatus === "pending"
+                  ? "View verification"
+                  : kycStatus === "rejected"
+                    ? "Resubmit verification"
+                    : "Start verification"}
+              </Link>
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <Card className="relative overflow-hidden p-6">
           <div
@@ -184,7 +250,7 @@ export function WalletView() {
             </div>
             <p className="mt-4 text-[10px] text-muted-foreground/60">
               {mode === "live"
-                ? "Live account. Deposits are credited after approval; withdrawals are paid to M-Pesa after confirmation."
+                ? "Live account. Deposits are credited after approval; withdrawals need a verified ID and are paid after confirmation."
                 : "Practice funds. Switch to a live account to deposit."}
             </p>
           </div>

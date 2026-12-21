@@ -32,6 +32,8 @@ const SETTLE_DELAY_MS = 400;
 const SERVER_SNAPSHOT: AccountSnapshot = {
   ready: false,
   balance: INITIAL_BALANCE,
+  kycStatus: "unverified",
+  kycReason: null,
   positions: [],
   pendingOrders: [],
   closedPositions: [],
@@ -463,6 +465,8 @@ class DemoAccountStore implements DemoAccountService {
     this.state = {
       ready: true,
       balance,
+      kycStatus: "unverified",
+      kycReason: null,
       positions: readArray(storage.getItem(POSITIONS_KEY), isPosition),
       pendingOrders: readArray(
         storage.getItem(PENDING_ORDERS_KEY),

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
   ArrowUpFromLine,
+  BadgeCheck,
   LayoutDashboard,
   Receipt,
   ShieldCheck,
@@ -26,6 +27,7 @@ const items: AdminNavItem[] = [
   { label: "Overview", icon: LayoutDashboard, href: "/admin", exact: true },
   { label: "Deposits", icon: Receipt, href: "/admin/deposits" },
   { label: "Withdrawals", icon: ArrowUpFromLine, href: "/admin/withdrawals" },
+  { label: "KYC", icon: BadgeCheck, href: "/admin/kyc" },
   { label: "Users", icon: Users, href: "/admin/users" },
 ];
 

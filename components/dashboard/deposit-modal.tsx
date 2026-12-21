@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Banknote,
   CheckCircle2,
+  Clock3,
   CreditCard,
+  IdCard,
   LoaderCircle,
   Smartphone,
   Store,
@@ -104,7 +107,8 @@ export function DepositModal({
   onOpenChange,
   defaultTab = "deposit",
 }: DepositModalProps) {
-  const { balance, deposit, withdraw, mode, refresh } = useAccount();
+  const { balance, deposit, withdraw, mode, kycStatus, kycReason, refresh } =
+    useAccount();
   const [tab, setTab] = useState<DepositTab>(defaultTab);
   const [amount, setAmount] = useState("500");
   const [method, setMethod] = useState("card");
@@ -152,6 +156,7 @@ export function DepositModal({
 
   const liveDeposit = mode === "live" && tab === "deposit";
   const liveWithdraw = mode === "live" && tab === "withdraw";
+  const kycBlocked = liveWithdraw && kycStatus !== "approved";
   const manualDeposit = liveDeposit && liveFlow === "manual";
   const methods = liveDeposit ? liveMethods : demoMethods;
 
@@ -196,6 +201,10 @@ export function DepositModal({
     setError(null);
     setPhoneError(null);
     setReceiptError(null);
+
+    if (kycBlocked) {
+      return;
+    }
 
     if (manualDeposit) {
       void submitManual();
@@ -339,6 +348,12 @@ export function DepositModal({
       setStage("form");
       if (result.reason === "INVALID_PHONE") {
         setPhoneError("Enter a valid Safaricom number, e.g. 0712 345 678.");
+      } else if (result.reason === "KYC_REQUIRED") {
+        await refresh().catch(() => undefined);
+        toast.error("Identity verification required", {
+          description:
+            "Verify your identity under Verification to unlock withdrawals.",
+        });
       } else if (result.reason === "INSUFFICIENT_FUNDS") {
         setError(`You can withdraw up to ${formatMoney(balance)}.`);
       } else if (result.reason === "INVALID_AMOUNT") {
@@ -561,7 +576,39 @@ export function DepositModal({
           </div>
         ) : null}
 
-        {stage === "sent" ? (
+        {kycBlocked ? (
+          <div className="mt-4 space-y-3 rounded-lg border border-amber-400/25 bg-amber-400/[0.06] p-4 text-[13px]">
+            <div className="flex items-center gap-2 font-medium text-amber-200">
+              {kycStatus === "pending" ? (
+                <Clock3 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <IdCard className="h-4 w-4" aria-hidden="true" />
+              )}
+              {kycStatus === "pending"
+                ? "Verification under review"
+                : kycStatus === "rejected"
+                  ? "Verification needs attention"
+                  : "Identity verification required"}
+            </div>
+            <p className="text-[12px] leading-relaxed text-muted-foreground">
+              {kycStatus === "pending"
+                ? "Withdrawals unlock once an admin approves your National ID verification. Deposits stay open."
+                : kycStatus === "rejected"
+                  ? kycReason ??
+                    "Your verification was not approved. Resubmit clear photos to unlock withdrawals."
+                  : "Withdrawals are available after your National ID (front, back, and selfie) is verified. Deposits stay open."}
+            </p>
+            <Button asChild size="sm" onClick={() => onOpenChange(false)}>
+              <Link href="/dashboard/verification">
+                {kycStatus === "pending"
+                  ? "View verification"
+                  : kycStatus === "rejected"
+                    ? "Resubmit verification"
+                    : "Verify identity"}
+              </Link>
+            </Button>
+          </div>
+        ) : stage === "sent" ? (
           <div
             className="mt-4 space-y-3 rounded-lg border border-gain/30 bg-gain/[0.06] p-4 text-[13px]"
             role="status"
@@ -833,7 +880,7 @@ export function DepositModal({
         )}
 
         <DialogFooter>
-          {stage === "sent" || stage === "requested" ? (
+          {stage === "sent" || stage === "requested" || kycBlocked ? (
             <Button
               type="button"
               onClick={() => onOpenChange(false)}
