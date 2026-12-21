@@ -348,7 +348,12 @@ function connect() {
           : 0,
       updated_at: new Date().toISOString(),
     });
-    recordCandle(symbol, price, Math.floor(Date.now() / 1000));
+    // Deriv's candles (history and chart) are built from the mid price.
+    const midRaw =
+      typeof tick.quote === "number" && Number.isFinite(tick.quote)
+        ? tick.quote
+        : (rawBid + rawAsk) / 2;
+    recordCandle(symbol, round(midRaw, meta.precision), Math.floor(Date.now() / 1000));
   };
 
   ws.onerror = () => {

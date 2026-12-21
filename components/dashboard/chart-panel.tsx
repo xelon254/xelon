@@ -394,6 +394,10 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
 
   const positive = quote.changePct >= 0;
   const ChangeIcon = positive ? ArrowUpRight : ArrowDownRight;
+  // Deriv candles are built from the mid price; extend the live bar the same way.
+  const midPrice = Number(
+    ((quote.bid + quote.ask) / 2).toFixed(instrument.precision),
+  );
 
   return (
     <Card className="flex h-full flex-col overflow-hidden">
@@ -468,7 +472,7 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
         <div className="min-h-[300px] flex-1">
           <PriceChart
             candles={candles.candles}
-            livePrice={quote.bid}
+            livePrice={midPrice}
             precision={instrument.precision}
             intervalSec={timeframe.seconds}
             lines={lines}
