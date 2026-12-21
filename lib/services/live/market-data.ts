@@ -4,6 +4,7 @@ import {
   instruments,
 } from "@/lib/mock/markets";
 import { generateCandles } from "@/lib/mock/ohlc";
+import { simulatedQuote } from "@/lib/mock/simulated.mjs";
 import { buildInitialQuotes } from "@/lib/services/demo/market-data";
 import type {
   Candle,
@@ -18,6 +19,7 @@ import type {
 const DERIV_WS_URL = "wss://api.derivws.com/trading/v1/options/ws/public";
 const MAX_BACKOFF_MS = 30_000;
 const QUOTE_REFRESH_MS = 30_000;
+const SIMULATED_TICK_MS = 2400;
 
 // Hydration snapshot only; replaced on mount by the worker's real quotes.
 const INITIAL_QUOTES = buildInitialQuotes();
@@ -74,6 +76,7 @@ class LiveMarketDataService implements MarketDataService {
   private socket: WebSocket | null = null;
   private retryTimer: number | null = null;
   private refreshTimer: number | null = null;
+  private simulatedTimer: number | null = null;
   private failures = 0;
   private stopped = true;
 
@@ -134,12 +137,37 @@ class LiveMarketDataService implements MarketDataService {
     this.stopped = false;
     this.failures = 0;
 
+    this.updateSimulatedQuotes();
     this.recompute();
     void this.refreshQuotes();
     this.refreshTimer = window.setInterval(() => {
       void this.refreshQuotes();
     }, QUOTE_REFRESH_MS);
+    this.simulatedTimer = window.setInterval(() => {
+      this.updateSimulatedQuotes();
+      this.recompute();
+    }, SIMULATED_TICK_MS);
     this.connect();
+  }
+
+  private updateSimulatedQuotes(): void {
+    const nowSec = Date.now() / 1000;
+    const next = { ...this.liveQuotes };
+    for (const instrument of instruments) {
+      if (!instrument.simulated) {
+        continue;
+      }
+      const quote = simulatedQuote(instrument, nowSec);
+      next[instrument.symbol] = {
+        symbol: instrument.symbol,
+        bid: quote.bid,
+        ask: quote.ask,
+        spread: Math.max(0, instrument.spread),
+        changePct: quote.changePct,
+        precision: instrument.precision,
+      };
+    }
+    this.liveQuotes = next;
   }
 
   private async refreshQuotes(): Promise<void> {
@@ -216,6 +244,9 @@ class LiveMarketDataService implements MarketDataService {
       // Deriv rejects a combined request when any symbol's market is closed,
       // so each symbol is subscribed on its own.
       for (const instrument of instruments) {
+        if (instrument.simulated) {
+          continue;
+        }
         socket.send(
           JSON.stringify({ ticks: derivSymbolFor(instrument), subscribe: 1 }),
         );
@@ -314,6 +345,10 @@ class LiveMarketDataService implements MarketDataService {
     if (this.refreshTimer !== null) {
       window.clearInterval(this.refreshTimer);
       this.refreshTimer = null;
+    }
+    if (this.simulatedTimer !== null) {
+      window.clearInterval(this.simulatedTimer);
+      this.simulatedTimer = null;
     }
     this.serverQuotes = {};
     this.liveQuotes = {};

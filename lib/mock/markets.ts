@@ -21,6 +21,8 @@ export type Instrument = {
   contractSize: number;
   /** Price movement that counts as one pip. */
   pipSize: number;
+  /** Priced by the internal simulation because no live venue feed exists yet. */
+  simulated?: boolean;
 };
 
 export const instruments: Instrument[] = [
@@ -239,6 +241,44 @@ export const instruments: Instrument[] = [
     tick: 40,
     contractSize: 1,
     pipSize: 0.01,
+  },
+  {
+    symbol: "1HZ75V",
+    name: "Volatility 75 (1s) Index",
+    category: "Synthetics",
+    bid: 94821.7,
+    spread: 0,
+    changePct: -0.84,
+    precision: 2,
+    tick: 40,
+    contractSize: 1,
+    pipSize: 0.01,
+  },
+  {
+    symbol: "VOL_80",
+    name: "Volatility 80 Index",
+    category: "Synthetics",
+    bid: 68250.4,
+    spread: 0,
+    changePct: 0.34,
+    precision: 2,
+    tick: 30,
+    contractSize: 1,
+    pipSize: 0.01,
+    simulated: true,
+  },
+  {
+    symbol: "VOL_88",
+    name: "Volatility 88 Index",
+    category: "Synthetics",
+    bid: 52140.2,
+    spread: 0,
+    changePct: -0.47,
+    precision: 2,
+    tick: 35,
+    contractSize: 1,
+    pipSize: 0.01,
+    simulated: true,
   },
   {
     symbol: "R_100",

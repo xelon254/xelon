@@ -42,7 +42,10 @@ insert into public.instruments (symbol, name, category, contract_size, precision
   ('R_25', 'Volatility 25 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('R_50', 'Volatility 50 Index', 'Synthetics', 1, 3, 0, 0.001),
   ('R_75', 'Volatility 75 Index', 'Synthetics', 1, 2, 0, 0.01),
+  ('1HZ75V', 'Volatility 75 (1s) Index', 'Synthetics', 1, 2, 0, 0.01),
   ('R_100', 'Volatility 100 Index', 'Synthetics', 1, 2, 0, 0.01),
+  ('VOL_80', 'Volatility 80 Index', 'Synthetics', 1, 2, 0, 0.01),
+  ('VOL_88', 'Volatility 88 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('BOOM1000', 'Boom 1000 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('CRASH500', 'Crash 500 Index', 'Synthetics', 1, 2, 0, 0.01)
 on conflict (symbol) do update set

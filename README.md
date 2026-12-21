@@ -70,7 +70,7 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | `/dashboard/*` protection | **Real** — unauthenticated visitors are redirected to `/login?next=…` |
 | Profiles table + RLS | **Real** — schema provided in `supabase/schema.sql`; editable from `/dashboard/settings` |
 | Session persistence ("Remember me" = 30-day cookie) | **Real** |
-| Prices, spreads, 24h changes | **Live** — written to `market_quotes` by `scripts/trading-worker.mjs` from the Deriv tick stream. Practice mode uses the local random walk in [`lib/services/demo/market-data.ts`](lib/services/demo/market-data.ts). |
+| Prices, spreads, 24h changes | **Live** — written to `market_quotes` by `scripts/trading-worker.mjs` from the Deriv tick stream. Volatility 80 and 88 (`VOL_80`, `VOL_88`) have no Deriv feed yet and are priced by [`lib/mock/simulated.mjs`](lib/mock/simulated.mjs), evaluated identically in the worker and the browser. Practice mode uses the local random walk in [`lib/services/demo/market-data.ts`](lib/services/demo/market-data.ts). |
 | Candlestick history | **Live** — OHLC aggregated by `scripts/trading-worker.mjs` from the same Deriv ticks that price executions (`public.candles`), served by `app/api/candles/route.ts`. Practice mode uses the deterministic generator in [`lib/mock/ohlc.ts`](lib/mock/ohlc.ts). |
 | Account balance, margin, equity, P&L | **Live**: `profiles.balance`, `positions`, `trade_history`, and `pending_orders` in Supabase, updated only by security-definer RPCs. **Practice**: localStorage starting at $100,000. |
 | Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
@@ -123,7 +123,7 @@ Responses are cached in `sessionStorage` for 60 seconds and fetched client-side 
 
 Order execution is server-authoritative. The browser never sends a price or a balance; it calls RPCs that read the latest quote, check margin, and settle P&L in Postgres.
 
-1. `scripts/trading-worker.mjs` connects to the Deriv tick stream, upserts `market_quotes` every 2 seconds, then calls `process_live_ticks()`.
+1. `scripts/trading-worker.mjs` connects to the Deriv tick stream, generates the simulated ticks for instruments without a Deriv feed, upserts `market_quotes` every 2 seconds, then calls `process_live_ticks()`.
 2. `process_live_ticks` fills pending orders, triggers stop-loss/take-profit, and closes positions when a user's margin level drops below 50%. It takes an advisory lock so overlapping runs are safe. Pending orders owned by accounts without approved KYC are skipped.
 3. Clients call `open_live_position`, `set_live_protection`, `close_live_position`, `place_live_pending`, `modify_live_pending`, and `cancel_live_pending` through server actions in [`app/actions/trading.ts`](app/actions/trading.ts).
 4. Live trading requires approved KYC: `open_live_position`, `place_live_pending` and `modify_live_pending` call `has_approved_kyc()` and fail otherwise, and the order ticket disables placement until approval. Closing positions, changing SL/TP, and cancelling pending orders remain available so existing risk can always be reduced.
@@ -376,4 +376,5 @@ Design tokens live in `app/globals.css` as HSL CSS variables with light values i
 - Practice quotes are generated locally per browser tab, so two tabs will not agree on prices. In `live` mode the worker writes one quote per instrument that every browser reads.
 - Live execution and pending orders require `supabase/live-trading.sql` and a running worker with fresh quotes (≤20 s old). Without the worker the app shows “Market data is unavailable right now.” Vercel cannot host the worker; run it on the VPS.
 - Live candles come from the worker (`public.candles`, re-run `supabase/live-trading.sql` to create the table) and match the execution feed; Practice mode keeps synthetic candles scaled to the live price.
+- Volatility 75 (1s) (`1HZ75V`) streams from Deriv like the other synthetics. Volatility 80 and 88 (`VOL_80`, `VOL_88`) are priced by a deterministic time-based model until Deriv exposes them; their candles are backfilled from the same model.
 - Automated payouts are out of scope; deposits and withdrawals are approved by an admin. KYC is enforced for live withdrawals only after `supabase/kyc.sql` is run and `SUPABASE_SERVICE_ROLE_KEY` is set on the server (required for storing documents and admin document previews); the scanner runs in the browser and its checks are assistive — admin review is the final decision.
