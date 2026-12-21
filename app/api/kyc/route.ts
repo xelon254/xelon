@@ -29,7 +29,6 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const KYC_BUCKET = "kyc-documents";
 const DOC_KINDS: KycDocKind[] = ["front", "back", "selfie"];
 const DOC_LABELS: Record<KycDocKind, string> = {
   front: "National ID front",
@@ -397,27 +396,6 @@ export async function POST(request: Request) {
   }
 
   const submissionId = randomUUID();
-  const paths: Record<KycDocKind, string> = {
-    front: `${user.id}/${submissionId}/front.jpg`,
-    back: `${user.id}/${submissionId}/back.jpg`,
-    selfie: `${user.id}/${submissionId}/selfie.jpg`,
-  };
-  const bucket = service.storage.from(KYC_BUCKET);
-  const uploadedPaths: string[] = [];
-
-  for (const kind of DOC_KINDS) {
-    const { error } = await bucket.upload(paths[kind], Buffer.from(bytes[kind]), {
-      contentType: "image/jpeg",
-      upsert: false,
-    });
-    if (error) {
-      if (uploadedPaths.length > 0) {
-        await bucket.remove(uploadedPaths);
-      }
-      return fail("Could not store your documents. Please try again.", 500);
-    }
-    uploadedPaths.push(paths[kind]);
-  }
 
   const checks: KycChecks = {
     client: sanitizeClientReport(report),
@@ -436,9 +414,6 @@ export async function POST(request: Request) {
     full_name: fullName,
     id_number: idNumber,
     date_of_birth: dateOfBirth,
-    front_path: paths.front,
-    back_path: paths.back,
-    selfie_path: paths.selfie,
     front_hash: hashes.front,
     back_hash: hashes.back,
     selfie_hash: hashes.selfie,
@@ -449,11 +424,31 @@ export async function POST(request: Request) {
   });
 
   if (insertError) {
-    await bucket.remove(uploadedPaths);
     if (insertError.code === "23505") {
       return fail("You already have a verification under review.", 409);
     }
+    if (insertError.code === "42P01" || insertError.code === "PGRST204") {
+      return fail("Verification is not configured yet. Run supabase/kyc.sql.", 503);
+    }
     return fail("Could not save your verification. Please try again.", 500);
+  }
+
+  const { error: docsError } = await service.from("kyc_documents").insert(
+    DOC_KINDS.map((kind) => ({
+      submission_id: submissionId,
+      kind,
+      content_type: "image/jpeg",
+      byte_size: bytes[kind].length,
+      data: `\\x${Buffer.from(bytes[kind]).toString("hex")}`,
+    })),
+  );
+
+  if (docsError) {
+    await service.from("kyc_submissions").delete().eq("id", submissionId);
+    if (docsError.code === "42P01" || docsError.code === "PGRST204") {
+      return fail("Verification is not configured yet. Run supabase/kyc.sql.", 503);
+    }
+    return fail("Could not store your documents. Please try again.", 500);
   }
 
   const { error: updateError } = await service
@@ -463,7 +458,6 @@ export async function POST(request: Request) {
 
   if (updateError) {
     await service.from("kyc_submissions").delete().eq("id", submissionId);
-    await bucket.remove(uploadedPaths);
     return fail("Could not save your verification. Please try again.", 500);
   }
 

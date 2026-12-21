@@ -479,7 +479,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium">Documents</p>
                   <p className="text-[10px] text-muted-foreground">
-                    Private links expire after 10 minutes.
+                    Only signed-in admins can open these files.
                   </p>
                 </div>
 
@@ -489,7 +489,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                       className="h-4 w-4 animate-spin"
                       aria-hidden="true"
                     />
-                    Creating secure document links…
+                    Loading documents…
                   </div>
                 ) : urlsError ? (
                   <p

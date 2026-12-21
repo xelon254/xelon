@@ -69,10 +69,6 @@ create table if not exists public.kyc_submissions (
   full_name text not null,
   id_number text not null,
   date_of_birth date not null,
-  -- Object paths inside the private kyc-documents Storage bucket.
-  front_path text not null,
-  back_path text not null,
-  selfie_path text not null,
   -- SHA-256 of the uploaded JPEGs plus 64-bit difference hashes used to spot
   -- reused documents across accounts.
   front_hash text not null,
@@ -118,23 +114,31 @@ create policy "Admins can view all KYC submissions"
 -- No insert/update/delete policies for users on purpose: the upload route
 -- writes through the service role and admins decide through the RPC below.
 
+-- Drop the Storage path columns from the earlier draft of this file; this
+-- self-hosted stack has no Storage service, documents live in kyc_documents.
+alter table public.kyc_submissions
+  drop column if exists front_path,
+  drop column if exists back_path,
+  drop column if exists selfie_path;
+
 -- ---------------------------------------------------------------------------
--- 3. Private document bucket
+-- 3. Private document bytes
 -- ---------------------------------------------------------------------------
--- All uploads and signed URLs happen server-side with the service role, so no
--- storage.objects policies are added for anon/authenticated.
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values (
-  'kyc-documents',
-  'kyc-documents',
-  false,
-  8388608,
-  array['image/jpeg']
-)
-on conflict (id) do update
-  set public = false,
-      file_size_limit = excluded.file_size_limit,
-      allowed_mime_types = excluded.allowed_mime_types;
+-- JPEG bytes for the three uploads. No RLS policies are defined: only the
+-- service role (upload route + admin-only preview route) may read or write.
+create table if not exists public.kyc_documents (
+  submission_id uuid not null references public.kyc_submissions (id) on delete cascade,
+  kind text not null check (kind in ('front', 'back', 'selfie')),
+  content_type text not null default 'image/jpeg',
+  byte_size integer not null check (byte_size > 0 and byte_size <= 8388608),
+  data bytea not null,
+  created_at timestamptz not null default now(),
+  primary key (submission_id, kind)
+);
+
+alter table public.kyc_documents enable row level security;
+
+revoke all on table public.kyc_documents from anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4. Approved-KYC helper + withdrawal gate

@@ -22,8 +22,6 @@ export type KycDocumentUrlResult =
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KYC_BUCKET = "kyc-documents";
-const SIGNED_URL_TTL_SECONDS = 600;
 
 async function requireAdmin(): Promise<
   { ok: true } | { ok: false; error: string }
@@ -79,9 +77,9 @@ export async function getKycDocumentUrls(
 
   try {
     const service = createServiceClient();
-    const { data, error } = await service
+    const { error } = await service
       .from("kyc_submissions")
-      .select("front_path, back_path, selfie_path")
+      .select("id")
       .eq("id", submissionId)
       .maybeSingle();
 
@@ -91,37 +89,31 @@ export async function getKycDocumentUrls(
         error: "Could not load the documents. Check that supabase/kyc.sql has been run.",
       };
     }
-    if (!data) {
+
+    const { data: doc, error: docError } = await service
+      .from("kyc_documents")
+      .select("submission_id")
+      .eq("submission_id", submissionId)
+      .limit(1)
+      .maybeSingle();
+    if (docError) {
+      return {
+        ok: false,
+        error: "Could not load the documents. Check that supabase/kyc.sql has been run.",
+      };
+    }
+    if (!doc) {
       return { ok: false, error: "This submission no longer exists." };
     }
 
-    const paths = {
-      front: data.front_path as string,
-      back: data.back_path as string,
-      selfie: data.selfie_path as string,
+    return {
+      ok: true,
+      urls: {
+        front: `/api/admin/kyc/${submissionId}/front`,
+        back: `/api/admin/kyc/${submissionId}/back`,
+        selfie: `/api/admin/kyc/${submissionId}/selfie`,
+      },
     };
-    const kinds = ["front", "back", "selfie"] as const;
-    const signed = await Promise.all(
-      kinds.map((kind) =>
-        service.storage
-          .from(KYC_BUCKET)
-          .createSignedUrl(paths[kind], SIGNED_URL_TTL_SECONDS),
-      ),
-    );
-
-    const urls = {} as KycDocumentUrls;
-    for (let index = 0; index < kinds.length; index += 1) {
-      const result = signed[index];
-      if (result.error || !result.data?.signedUrl) {
-        return {
-          ok: false,
-          error: "Could not create secure links for the documents.",
-        };
-      }
-      urls[kinds[index]] = result.data.signedUrl;
-    }
-
-    return { ok: true, urls };
   } catch (error) {
     if (error instanceof SupabaseServiceConfigurationError) {
       return {
