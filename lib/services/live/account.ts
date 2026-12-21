@@ -337,6 +337,23 @@ class LiveAccountService implements AccountService {
     if (!this.started) {
       this.started = true;
       void this.load();
+      try {
+        const supabase = createClient();
+        supabase.auth.onAuthStateChange((event) => {
+          if (event === "SIGNED_OUT") {
+            this.setState({ ...EMPTY_SNAPSHOT, ready: true });
+            return;
+          }
+          if (event === "SIGNED_IN" || event === "USER_UPDATED") {
+            // Defer so the auth callback releases its lock before querying.
+            setTimeout(() => {
+              void this.load();
+            }, 0);
+          }
+        });
+      } catch {
+        // Ignore listeners when Supabase isn't configured.
+      }
     }
     return () => {
       this.listeners.delete(listener);
@@ -442,15 +459,7 @@ class LiveAccountService implements AccountService {
         return;
       }
 
-      const [
-        profileResult,
-        positionsResult,
-        pendingOrdersResult,
-        historyResult,
-        depositResult,
-        manualDepositResult,
-        withdrawalResult,
-      ] = await Promise.all([
+      const queries = [
           supabase
             .from("profiles")
             .select("balance, kyc_status, kyc_reason")
@@ -495,9 +504,26 @@ class LiveAccountService implements AccountService {
             .eq("user_id", user.id)
             .order("created_at", { ascending: false })
             .limit(30),
-        ]);
+        ];
+      // Settle each query independently: one failing request must not wipe
+      // KYC status or balance back to defaults.
+      const results = await Promise.all(
+        queries.map((query) =>
+          Promise.resolve(query).catch(() => ({ data: null, error: true })),
+        ),
+      );
+      const [
+        profileResult,
+        positionsResult,
+        pendingOrdersResult,
+        historyResult,
+        depositResult,
+        manualDepositResult,
+        withdrawalResult,
+      ] = results;
 
       const profileRow: unknown = profileResult.data;
+      const profileOk = !profileResult.error && isRecord(profileRow);
       const positionRows: unknown = positionsResult.data;
       const pendingOrderRows: unknown = pendingOrdersResult.data;
       const historyRows: unknown = historyResult.data;
@@ -567,16 +593,26 @@ class LiveAccountService implements AccountService {
 
       this.setState({
         ready: true,
-        balance: parseBalance(profileRow),
-        kycStatus: isRecord(profileRow)
-          ? parseKycStatus(profileRow.kyc_status)
-          : "unverified",
-        kycReason: isRecord(profileRow) ? readString(profileRow.kyc_reason) : null,
-        positions,
-        pendingOrders,
-        closedPositions,
-        transactions,
-        requests,
+        balance: profileOk ? parseBalance(profileRow) : this.state.balance,
+        kycStatus: profileOk
+          ? parseKycStatus((profileRow as Record<string, unknown>).kyc_status)
+          : this.state.kycStatus,
+        kycReason: profileOk
+          ? readString((profileRow as Record<string, unknown>).kyc_reason)
+          : this.state.kycReason,
+        positions: positionsResult.error ? this.state.positions : positions,
+        pendingOrders: pendingOrdersResult.error
+          ? this.state.pendingOrders
+          : pendingOrders,
+        closedPositions: historyResult.error
+          ? this.state.closedPositions
+          : closedPositions,
+        transactions: depositResult.error || manualDepositResult.error || withdrawalResult.error
+          ? this.state.transactions
+          : transactions,
+        requests: manualDepositResult.error || withdrawalResult.error
+          ? this.state.requests
+          : requests,
         favorites,
         readNotifications,
         deletedNotifications,

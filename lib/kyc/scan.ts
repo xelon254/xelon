@@ -406,20 +406,21 @@ export async function scanIdDocument(
     const keywords = kind === "front" ? FRONT_KEYWORDS : BACK_KEYWORDS;
     ocrKeywords = keywords.filter((keyword) => hasKeywordToken(upper, keyword));
 
+    // Keep this lenient: real cards photographed with a phone often OCR
+    // imperfectly. Any ID keyword, a readable chunk of text, or an ID-like
+    // number is enough; admin review remains the final check.
     let readable: boolean;
     if (kind === "front") {
       readable =
-        alnum.length >= 30 &&
-        ocrConfidence >= 45 &&
-        (ocrKeywords.length >= 2 ||
-          (ocrKeywords.length >= 1 && alnum.length >= 80));
+        ocrKeywords.length >= 1 ||
+        (alnum.length >= 20 && ocrConfidence >= 25) ||
+        /\d{6,}/.test(alnum);
     } else {
       readable =
-        alnum.length >= 15 &&
-        ocrConfidence >= 40 &&
-        (ocrKeywords.length >= 1 ||
-          upper.includes("<<") ||
-          /\d{7,}/.test(alnum));
+        ocrKeywords.length >= 1 ||
+        upper.includes("<<") ||
+        (alnum.length >= 20 && ocrConfidence >= 25) ||
+        /\d{6,}/.test(alnum);
     }
 
     if (!readable) {

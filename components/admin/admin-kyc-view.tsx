@@ -8,12 +8,14 @@ import {
   Eye,
   LoaderCircle,
   ShieldAlert,
+  Trash2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
   approveKycSubmission,
+  deleteKycDocuments,
   getKycDocumentUrls,
   rejectKycSubmission,
   type KycDocumentUrls,
@@ -183,9 +185,10 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
   const [urls, setUrls] = useState<KycDocumentUrls | null>(null);
   const [urlsLoading, setUrlsLoading] = useState(false);
   const [urlsError, setUrlsError] = useState<string | null>(null);
-  const [actionBusy, setActionBusy] = useState<"approve" | "reject" | null>(
-    null,
-  );
+  const [urlsNote, setUrlsNote] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState<
+    "approve" | "reject" | "delete" | null
+  >(null);
   const [rejectTarget, setRejectTarget] = useState<AdminKycRow | null>(null);
   const [rejectReason, setRejectReason] = useState(rejectReasons[0]);
   const [rejectNote, setRejectNote] = useState("");
@@ -201,16 +204,27 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
     setReviewTarget(row);
     setUrls(null);
     setUrlsError(null);
-    setUrlsLoading(true);
+    setUrlsNote(null);
+    setUrlsLoading(false);
     setActionBusy(null);
 
+    if (row.status === "approved") {
+      setUrlsNote("Documents were deleted automatically after approval.");
+      return;
+    }
+
+    setUrlsLoading(true);
     const result = await getKycDocumentUrls(row.id);
     if (reviewToken.current !== token) {
       return;
     }
     setUrlsLoading(false);
     if (!result.ok) {
-      setUrlsError(result.error);
+      if (result.error.includes("were removed")) {
+        setUrlsNote(result.error);
+      } else {
+        setUrlsError(result.error);
+      }
       return;
     }
     setUrls(result.urls);
@@ -224,7 +238,24 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
     setReviewTarget(null);
     setUrls(null);
     setUrlsError(null);
+    setUrlsNote(null);
     setUrlsLoading(false);
+  }
+
+  async function handleDeleteFiles(row: AdminKycRow) {
+    setActionBusy("delete");
+    const result = await deleteKycDocuments(row.id);
+    setActionBusy(null);
+    if (!result.ok) {
+      toast.error("Delete failed", { description: result.error });
+      return;
+    }
+    setUrls(null);
+    setUrlsError(null);
+    setUrlsNote("Documents were removed from storage.");
+    toast.success("Documents deleted", {
+      description: `${row.email} · review record kept.`,
+    });
   }
 
   function openReject(row: AdminKycRow) {
@@ -479,7 +510,8 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium">Documents</p>
                   <p className="text-[10px] text-muted-foreground">
-                    Only signed-in admins can open these files.
+                    Only signed-in admins can open these files. Files are
+                    deleted automatically on approval.
                   </p>
                 </div>
 
@@ -491,6 +523,10 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                     />
                     Loading documents…
                   </div>
+                ) : urlsNote ? (
+                  <p className="mt-2 rounded-lg border border-line bg-panel-soft px-3 py-2 text-[12px] text-muted-foreground">
+                    {urlsNote}
+                  </p>
                 ) : urlsError ? (
                   <p
                     className="mt-2 rounded-lg border border-loss/25 bg-loss/[0.05] px-3 py-2 text-[12px] text-loss"
@@ -602,6 +638,22 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
             >
               Close
             </Button>
+            {reviewTarget?.status === "rejected" && urls ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleDeleteFiles(reviewTarget)}
+                disabled={actionBusy !== null}
+                aria-busy={actionBusy === "delete"}
+              >
+                {actionBusy === "delete" ? (
+                  <LoaderCircle className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 aria-hidden="true" />
+                )}
+                Delete files
+              </Button>
+            ) : null}
             {reviewTarget?.status === "pending" ? (
               <>
                 <Button

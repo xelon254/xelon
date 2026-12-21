@@ -82,7 +82,6 @@ export async function getKycDocumentUrls(
       .select("id")
       .eq("id", submissionId)
       .maybeSingle();
-
     if (error) {
       return {
         ok: false,
@@ -103,7 +102,7 @@ export async function getKycDocumentUrls(
       };
     }
     if (!doc) {
-      return { ok: false, error: "This submission no longer exists." };
+      return { ok: false, error: "Documents for this submission were removed." };
     }
 
     return {
@@ -151,6 +150,41 @@ export async function approveKycSubmission(
   revalidatePath("/dashboard/verification");
   revalidatePath("/dashboard/wallet");
   return { ok: true };
+}
+
+export async function deleteKycDocuments(
+  submissionId: string,
+): Promise<KycAdminActionResult> {
+  if (!UUID_PATTERN.test(submissionId)) {
+    return { ok: false, error: "Invalid submission." };
+  }
+
+  const admin = await requireAdmin();
+  if (!admin.ok) {
+    return { ok: false, error: admin.error };
+  }
+
+  try {
+    const service = createServiceClient();
+    const { error } = await service
+      .from("kyc_documents")
+      .delete()
+      .eq("submission_id", submissionId);
+
+    if (error) {
+      return { ok: false, error: "Could not delete the documents. Please try again." };
+    }
+    revalidatePath("/admin/kyc");
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof SupabaseServiceConfigurationError) {
+      return {
+        ok: false,
+        error: "Deleting documents needs SUPABASE_SERVICE_ROLE_KEY on the server.",
+      };
+    }
+    return { ok: false, error: "Could not delete the documents right now." };
+  }
 }
 
 export async function rejectKycSubmission(

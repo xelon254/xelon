@@ -218,6 +218,12 @@ begin
            kyc_reason = null,
            kyc_reviewed_at = now()
      where id = v_submission.user_id;
+
+    -- Free the stored JPEG bytes once the check is approved; the submission
+    -- row (hashes, checks, review metadata) stays for history and duplicate
+    -- detection.
+    delete from public.kyc_documents
+     where submission_id = v_submission.id;
   else
     v_reason := coalesce(
       nullif(btrim(coalesce(p_reason, '')), ''),

@@ -461,5 +461,18 @@ export async function POST(request: Request) {
     return fail("Could not save your verification. Please try again.", 500);
   }
 
+  // A resubmission replaces the old rejected uploads; drop their bytes.
+  const { data: older } = await service
+    .from("kyc_submissions")
+    .select("id")
+    .eq("user_id", user.id)
+    .neq("id", submissionId);
+  const olderIds = (older ?? [])
+    .map((row) => (typeof row.id === "string" ? row.id : null))
+    .filter((id): id is string => id !== null);
+  if (olderIds.length > 0) {
+    await service.from("kyc_documents").delete().in("submission_id", olderIds);
+  }
+
   return NextResponse.json({ ok: true, submissionId });
 }

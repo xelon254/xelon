@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import {
   BadgeCheck,
+  Camera,
   CheckCircle2,
   Clock3,
   IdCard,
@@ -141,9 +142,12 @@ function DocSlotCard({
   onFile: (file: File) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
+  const cameraId = useId();
   const scanning = slot.status === "scanning";
   const Icon = kind === "selfie" ? ScanFace : IdCard;
+  const captureMode = kind === "selfie" ? "user" : "environment";
 
   return (
     <div
@@ -187,21 +191,49 @@ function DocSlotCard({
           }
         }}
       />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="mt-2.5 w-full"
+      <input
+        ref={cameraRef}
+        id={cameraId}
+        type="file"
+        accept="image/*"
+        capture={captureMode}
+        className="sr-only"
         disabled={disabled || scanning}
-        onClick={() => inputRef.current?.click()}
-      >
-        {scanning ? (
-          <LoaderCircle className="animate-spin" aria-hidden="true" />
-        ) : (
-          <Upload aria-hidden="true" />
-        )}
-        {slot.inputFile ? "Replace photo" : "Choose photo"}
-      </Button>
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            onFile(file);
+          }
+        }}
+      />
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || scanning}
+          onClick={() => inputRef.current?.click()}
+        >
+          {scanning ? (
+            <LoaderCircle className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Upload aria-hidden="true" />
+          )}
+          {slot.inputFile ? "Replace" : "Upload"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || scanning}
+          title="Opens your camera on phones and tablets"
+          onClick={() => cameraRef.current?.click()}
+        >
+          <Camera aria-hidden="true" />
+          {slot.inputFile ? "Retake" : "Take photo"}
+        </Button>
+      </div>
 
       {slot.previewUrl ? (
         <img
@@ -287,6 +319,13 @@ export function VerificationView() {
     selfie: null,
   });
   const nameEditedRef = useRef(false);
+
+  useEffect(() => {
+    if (mode !== "live") {
+      return;
+    }
+    void refresh();
+  }, [mode, refresh]);
 
   useEffect(() => {
     const tokens = scanTokens.current;
