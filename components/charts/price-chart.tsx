@@ -17,6 +17,7 @@ import {
 } from "lightweight-charts";
 
 import type { Candle } from "@/lib/mock/ohlc";
+import type { CandlePalette } from "@/lib/trading/chart-palette";
 import type { TradeSide } from "@/lib/trading/types";
 import { formatPrice } from "@/lib/utils";
 
@@ -55,6 +56,7 @@ type PriceChartProps = {
   livePrice: number;
   precision: number;
   intervalSec: number;
+  palette: CandlePalette;
   lines?: ChartLine[];
   /** Return false to snap the dragged line back to its original price. */
   onLineChange?: (meta: ChartLineMeta, price: number) => boolean | void;
@@ -89,6 +91,14 @@ type MenuState = {
 
 const HIT_RADIUS_PX = 7;
 const CLICK_SLOP_PX = 4;
+
+function withAlpha(hex: string, alpha: number): string {
+  const value = hex.replace("#", "");
+  const red = Number.parseInt(value.slice(0, 2), 16);
+  const green = Number.parseInt(value.slice(2, 4), 16);
+  const blue = Number.parseInt(value.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
 
 function anchorMetaOf(meta?: ChartLineMeta): AnchorMeta | null {
   if (meta?.kind === "positionEntry" || meta?.kind === "marketEntry") {
@@ -131,6 +141,7 @@ export function PriceChart({
   livePrice,
   precision,
   intervalSec,
+  palette,
   lines = [],
   onLineChange,
   onLineDelete,
@@ -165,7 +176,7 @@ export function PriceChart({
     }
 
     const dark = !isLight;
-    const palette = dark
+    const chrome = dark
       ? {
           text: "#8C96AA",
           grid: "rgba(28, 38, 60, 0.65)",
@@ -173,10 +184,6 @@ export function PriceChart({
           crosshair: "rgba(140, 150, 170, 0.4)",
           labelBackground: "#1C263C",
           priceLine: "rgba(140, 150, 170, 0.45)",
-          up: "#FFCF01",
-          down: "#FF5A5A",
-          wickUp: "rgba(255, 207, 1, 0.75)",
-          wickDown: "rgba(255, 90, 90, 0.7)",
         }
       : {
           text: "#6E6E6E",
@@ -185,17 +192,14 @@ export function PriceChart({
           crosshair: "rgba(110, 110, 110, 0.4)",
           labelBackground: "#E4E4E4",
           priceLine: "rgba(110, 110, 110, 0.5)",
-          up: "#A67C00",
-          down: "#D22B32",
-          wickUp: "rgba(166, 124, 0, 0.7)",
-          wickDown: "rgba(210, 43, 50, 0.7)",
         };
+    const candleColors = isLight ? palette.light : palette.dark;
 
     const chart = createChart(container, {
       autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
-        textColor: palette.text,
+        textColor: chrome.text,
         attributionLogo: false,
         fontFamily:
           "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
@@ -203,20 +207,20 @@ export function PriceChart({
       },
       grid: {
         vertLines: {
-          color: palette.grid,
+          color: chrome.grid,
           style: LineStyle.SparseDotted,
         },
         horzLines: {
-          color: palette.grid,
+          color: chrome.grid,
           style: LineStyle.SparseDotted,
         },
       },
       rightPriceScale: {
-        borderColor: palette.border,
+        borderColor: chrome.border,
         scaleMargins: { top: 0.12, bottom: 0.12 },
       },
       timeScale: {
-        borderColor: palette.border,
+        borderColor: chrome.border,
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 3,
@@ -226,12 +230,12 @@ export function PriceChart({
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: palette.crosshair,
-          labelBackgroundColor: palette.labelBackground,
+          color: chrome.crosshair,
+          labelBackgroundColor: chrome.labelBackground,
         },
         horzLine: {
-          color: palette.crosshair,
-          labelBackgroundColor: palette.labelBackground,
+          color: chrome.crosshair,
+          labelBackgroundColor: chrome.labelBackground,
         },
       },
       localization: {
@@ -240,12 +244,12 @@ export function PriceChart({
     });
 
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: palette.up,
-      downColor: palette.down,
+      upColor: candleColors.up,
+      downColor: candleColors.down,
       borderVisible: false,
-      wickUpColor: palette.wickUp,
-      wickDownColor: palette.wickDown,
-      priceLineColor: palette.priceLine,
+      wickUpColor: withAlpha(candleColors.up, dark ? 0.75 : 0.65),
+      wickDownColor: withAlpha(candleColors.down, dark ? 0.7 : 0.65),
+      priceLineColor: chrome.priceLine,
       priceLineStyle: LineStyle.Dashed,
     });
 
@@ -460,7 +464,7 @@ export function PriceChart({
       seriesRef.current = null;
       lastCandleRef.current = null;
     };
-  }, [precision, isLight]);
+  }, [precision, isLight, palette]);
 
   useEffect(() => {
     const series = seriesRef.current;

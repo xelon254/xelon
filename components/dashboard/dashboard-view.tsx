@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAccount } from "@/lib/hooks/use-account";
 import { useMarketData } from "@/lib/hooks/use-market-data";
 import { isKnownSymbol } from "@/lib/mock/markets";
+import { cn } from "@/lib/utils";
 import { AccountSummary } from "./account-summary";
 import { ChartPanel } from "./chart-panel";
 import { DashboardSkeleton } from "./dashboard-skeleton";
@@ -23,11 +24,30 @@ export function DashboardView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [booted, setBooted] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setBooted(true), 600);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!zoomed) {
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        setZoomed(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [zoomed]);
 
   const symbolParam = searchParams.get("symbol");
   const selectedSymbol = isKnownSymbol(symbolParam)
@@ -82,26 +102,53 @@ export function DashboardView() {
 
       <AccountSummary />
 
-      <div className="grid gap-4 xl:grid-cols-12 xl:gap-5">
-        <div className="xl:col-span-8">
-          <ChartPanel symbol={selectedSymbol} quote={quote} />
-        </div>
-        <div className="xl:col-span-4">
-          <QuickTrade symbol={selectedSymbol} quote={quote} />
-        </div>
-        <div className="xl:col-span-7">
-          <Watchlist
-            quotes={quotes}
-            selectedSymbol={selectedSymbol}
-            onSelect={(symbol) => setParams({ symbol })}
-            query={query}
-            onClearQuery={() => setParams({ q: null })}
+      <div
+        className={cn(
+          "grid gap-4 xl:gap-5",
+          zoomed
+            ? "fixed inset-0 z-40 h-dvh overflow-y-auto bg-background p-3 sm:p-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:grid-rows-1 xl:overflow-hidden"
+            : "xl:grid-cols-12",
+        )}
+        role={zoomed ? "dialog" : undefined}
+        aria-modal={zoomed ? true : undefined}
+        aria-label={zoomed ? `${selectedSymbol} trading zone` : undefined}
+      >
+        <div
+          className={cn(
+            zoomed ? "h-[56vh] xl:h-full xl:min-h-0" : "xl:col-span-8",
+          )}
+        >
+          <ChartPanel
+            symbol={selectedSymbol}
+            quote={quote}
+            zoomed={zoomed}
+            onToggleZoom={() => setZoomed((value) => !value)}
           />
         </div>
-        <div className="space-y-4 xl:col-span-5 xl:space-y-5">
-          <OpenPositions />
-          <PendingOrders />
+        <div
+          className={cn(
+            zoomed ? "min-h-0 xl:h-full xl:overflow-y-auto" : "xl:col-span-4",
+          )}
+        >
+          <QuickTrade symbol={selectedSymbol} quote={quote} />
         </div>
+        {!zoomed ? (
+          <>
+            <div className="xl:col-span-7">
+              <Watchlist
+                quotes={quotes}
+                selectedSymbol={selectedSymbol}
+                onSelect={(symbol) => setParams({ symbol })}
+                query={query}
+                onClearQuery={() => setParams({ q: null })}
+              />
+            </div>
+            <div className="space-y-4 xl:col-span-5 xl:space-y-5">
+              <OpenPositions />
+              <PendingOrders />
+            </div>
+          </>
+        ) : null}
       </div>
 
       <p className="px-1 text-[10px] leading-relaxed text-muted-foreground/60">

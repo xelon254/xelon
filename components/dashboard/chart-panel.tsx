@@ -2,7 +2,15 @@
 
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { useTheme } from "next-themes";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Check,
+  Maximize2,
+  Minimize2,
+  Palette,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { ChartSkeleton } from "@/components/charts/chart-skeleton";
@@ -16,9 +24,22 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useAccount } from "@/lib/hooks/use-account";
 import { useExecution } from "@/lib/hooks/use-execution";
+import { useLocalStorage } from "@/lib/hooks/use-local-storage";
 import { useMarketCandles } from "@/lib/hooks/use-market-data";
+import {
+  CANDLE_PALETTES,
+  CHART_PALETTE_STORAGE_KEY,
+  DEFAULT_CANDLE_PALETTE_ID,
+  getCandlePalette,
+} from "@/lib/trading/chart-palette";
 import {
   clearMarketDraftLevel,
   setMarketDraftLevel,
@@ -68,6 +89,8 @@ const LINE_COLORS = {
 type ChartPanelProps = {
   symbol: string;
   quote: Quote;
+  zoomed?: boolean;
+  onToggleZoom?: () => void;
 };
 
 function pendingPatch(
@@ -93,13 +116,26 @@ const fieldLabels: Record<string, string> = {
   limitPrice: "Pending limit",
 };
 
-export function ChartPanel({ symbol, quote }: ChartPanelProps) {
+export function ChartPanel({
+  symbol,
+  quote,
+  zoomed = false,
+  onToggleZoom,
+}: ChartPanelProps) {
   const instrument = getInstrument(symbol);
   const { positions, pendingOrders } = useAccount();
   const { modifyPosition, modifyPendingOrder, cancelPendingOrder } =
     useExecution();
   const draft = usePendingDraft();
   const marketDraft = useMarketDraft();
+  const { resolvedTheme } = useTheme();
+  const isLight = resolvedTheme === "light";
+  const [paletteId, setPaletteId] = useLocalStorage(
+    CHART_PALETTE_STORAGE_KEY,
+    DEFAULT_CANDLE_PALETTE_ID,
+  );
+  const palette = getCandlePalette(paletteId);
+  const paletteColors = isLight ? palette.light : palette.dark;
   const [timeframeLabel, setTimeframeLabel] = useState<Timeframe["label"]>("1h");
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
@@ -440,30 +476,116 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
             </div>
           </div>
 
-          <div
-            role="group"
-            aria-label="Chart timeframe"
-            className="flex items-center gap-0.5 rounded-lg border border-line bg-panel-soft p-0.5"
-          >
-            {timeframes.map((item) => {
-              const active = item.label === timeframeLabel;
-              return (
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Chart timeframe"
+              className="flex items-center gap-0.5 rounded-lg border border-line bg-panel-soft p-0.5"
+            >
+              {timeframes.map((item) => {
+                const active = item.label === timeframeLabel;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => setTimeframeLabel(item.label)}
+                    aria-pressed={active}
+                    className={cn(
+                      "rounded-md px-2 py-1 font-mono text-[10px] transition-colors",
+                      active
+                        ? "bg-accent text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <button
-                  key={item.label}
                   type="button"
-                  onClick={() => setTimeframeLabel(item.label)}
-                  aria-pressed={active}
-                  className={cn(
-                    "rounded-md px-2 py-1 font-mono text-[10px] transition-colors",
-                    active
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
+                  aria-label="Chart colours"
+                  title="Chart colours"
+                  className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  {item.label}
+                  <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="flex items-center gap-0.5" aria-hidden="true">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: paletteColors.up }}
+                    />
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: paletteColors.down }}
+                    />
+                  </span>
                 </button>
-              );
-            })}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                {CANDLE_PALETTES.map((item) => {
+                  const swatch = isLight ? item.light : item.dark;
+                  const active = item.id === palette.id;
+                  return (
+                    <DropdownMenuItem
+                      key={item.id}
+                      onSelect={() => setPaletteId(item.id)}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span
+                          className="flex items-center gap-0.5"
+                          aria-hidden="true"
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: swatch.up }}
+                          />
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: swatch.down }}
+                          />
+                        </span>
+                        <span>{item.name}</span>
+                      </span>
+                      {active ? (
+                        <Check
+                          className="h-3.5 w-3.5 text-brand"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {onToggleZoom ? (
+              <button
+                type="button"
+                onClick={onToggleZoom}
+                aria-label={zoomed ? "Exit zoom" : "Zoom trading zone"}
+                aria-pressed={zoomed}
+                title={zoomed ? "Exit zoom (Esc)" : "Zoom trading zone"}
+                className={cn(
+                  "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-medium transition-colors",
+                  zoomed
+                    ? "border-primary/40 bg-primary/10 text-brand hover:bg-primary/15"
+                    : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {zoomed ? (
+                  <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">
+                  {zoomed ? "Exit zoom" : "Zoom"}
+                </span>
+              </button>
+            ) : null}
           </div>
         </div>
       </CardHeader>
@@ -475,6 +597,7 @@ export function ChartPanel({ symbol, quote }: ChartPanelProps) {
             livePrice={midPrice}
             precision={instrument.precision}
             intervalSec={timeframe.seconds}
+            palette={palette}
             lines={lines}
             onLineChange={handleLineChange}
             onLineDelete={handleLineDelete}
