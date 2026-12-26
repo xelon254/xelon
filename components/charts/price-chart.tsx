@@ -94,8 +94,9 @@ type MenuState = {
 
 const HIT_RADIUS_PX = 7;
 const CLICK_SLOP_PX = 4;
-const BID_LINE_COLOR = "#38BDF8";
-const ASK_LINE_COLOR = "#EF4444";
+// MT5 defaults: Bid = DodgerBlue, Ask = Red.
+const BID_LINE_COLOR = "#1E90FF";
+const ASK_LINE_COLOR = "#FF0000";
 
 function withAlpha(hex: string, alpha: number): string {
   const value = hex.replace("#", "");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import {
@@ -51,6 +51,7 @@ import { getInstrument } from "@/lib/mock/markets";
 import {
   isStopLimitType,
   pendingOrderLabel,
+  pendingOrderSide,
 } from "@/lib/trading/orders";
 import {
   updatePendingDraftPrice,
@@ -83,12 +84,10 @@ type Timeframe = (typeof timeframes)[number];
 export type TimeframeLabel = Timeframe["label"];
 
 const LINE_COLORS = {
-  buy: "#38BDF8",
-  sell: "#F59E0B",
+  buy: "#22C55E",
+  sell: "#EF4444",
   stopLoss: "#EF4444",
   takeProfit: "#22C55E",
-  pending: "#A78BFA",
-  limit: "#2DD4BF",
 } as const;
 
 export function TimeframeSelector({
@@ -98,22 +97,99 @@ export function TimeframeSelector({
   value: TimeframeLabel;
   onChange: (label: TimeframeLabel) => void;
 }) {
+  const stripRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef<HTMLButtonElement>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startScroll: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  useEffect(() => {
+    const strip = stripRef.current;
+    const active = activeRef.current;
+    if (!strip || !active) {
+      return;
+    }
+    const box = strip.getBoundingClientRect();
+    const rect = active.getBoundingClientRect();
+    if (rect.left < box.left) {
+      strip.scrollLeft -= box.left - rect.left;
+    } else if (rect.right > box.right) {
+      strip.scrollLeft += rect.right - box.right;
+    }
+  }, [value]);
+
+  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    suppressClickRef.current = false;
+    if (event.pointerType !== "mouse" || event.button !== 0) {
+      return;
+    }
+    dragRef.current = {
+      startX: event.clientX,
+      startScroll: event.currentTarget.scrollLeft,
+      moved: false,
+    };
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag) {
+      return;
+    }
+    const dx = event.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 4) {
+        return;
+      }
+      drag.moved = true;
+      suppressClickRef.current = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    event.currentTarget.scrollLeft = drag.startScroll - dx;
+  }
+
+  function handlePointerEnd(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag) {
+      return;
+    }
+    dragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
   return (
     <div
+      ref={stripRef}
       role="group"
       aria-label="Chart timeframe"
-      className="no-scrollbar flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-panel-soft p-0.5"
+      title="Drag to see more timeframes"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      className="no-scrollbar flex w-[156px] shrink-0 cursor-grab touch-pan-x select-none items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-panel-soft p-0.5 active:cursor-grabbing"
     >
       {timeframes.map((item) => {
         const active = item.label === value;
         return (
           <button
             key={item.label}
+            ref={active ? activeRef : undefined}
             type="button"
-            onClick={() => onChange(item.label)}
+            draggable={false}
+            onClick={() => {
+              if (suppressClickRef.current) {
+                return;
+              }
+              onChange(item.label);
+            }}
             aria-pressed={active}
             className={cn(
-              "shrink-0 rounded-md px-2 py-1 font-mono text-[11px] transition-colors",
+              "h-6 w-9 shrink-0 rounded-md font-mono text-[11px] transition-colors",
               active
                 ? "bg-accent text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -344,10 +420,14 @@ export function ChartPanel({
         continue;
       }
       const label = pendingOrderLabel(order.type);
+      const sideColor =
+        pendingOrderSide(order.type) === "buy"
+          ? LINE_COLORS.buy
+          : LINE_COLORS.sell;
       overlays.push({
         key: `ord-${order.id}-trigger`,
         price: order.triggerPrice,
-        color: LINE_COLORS.pending,
+        color: sideColor,
         title: label,
         dashed: true,
         draggable: true,
@@ -362,7 +442,7 @@ export function ChartPanel({
         overlays.push({
           key: `ord-${order.id}-limit`,
           price: order.limitPrice,
-          color: LINE_COLORS.limit,
+          color: sideColor,
           title: `${label} limit`,
           dashed: true,
           draggable: true,
@@ -402,10 +482,14 @@ export function ChartPanel({
 
     if (draft && draft.symbol === symbol) {
       const label = pendingOrderLabel(draft.type);
+      const sideColor =
+        pendingOrderSide(draft.type) === "buy"
+          ? LINE_COLORS.buy
+          : LINE_COLORS.sell;
       overlays.push({
         key: "draft-trigger",
         price: draft.triggerPrice,
-        color: LINE_COLORS.pending,
+        color: sideColor,
         title: `${label} preview`,
         dashed: true,
         draggable: true,
@@ -415,7 +499,7 @@ export function ChartPanel({
         overlays.push({
           key: "draft-limit",
           price: draft.limitPrice,
-          color: LINE_COLORS.limit,
+          color: sideColor,
           title: `${label} limit preview`,
           dashed: true,
           draggable: true,
