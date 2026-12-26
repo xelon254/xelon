@@ -490,7 +490,6 @@ export function PriceChart({
     ) {
       return;
     }
-    const hasSpread = askPrice > bidPrice + 1e-9;
     if (!bidLineRef.current) {
       bidLineRef.current = series.createPriceLine({
         price: bidPrice,
@@ -498,30 +497,22 @@ export function PriceChart({
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
-        title: hasSpread ? "BID" : "BID / ASK",
+        title: "",
       });
     } else {
-      bidLineRef.current.applyOptions({
-        price: bidPrice,
-        title: hasSpread ? "BID" : "BID / ASK",
-      });
+      bidLineRef.current.applyOptions({ price: bidPrice });
     }
-    if (hasSpread) {
-      if (!askLineRef.current) {
-        askLineRef.current = series.createPriceLine({
-          price: askPrice,
-          color: ASK_LINE_COLOR,
-          lineWidth: 1,
-          lineStyle: LineStyle.Solid,
-          axisLabelVisible: true,
-          title: "ASK",
-        });
-      } else {
-        askLineRef.current.applyOptions({ price: askPrice });
-      }
-    } else if (askLineRef.current) {
-      series.removePriceLine(askLineRef.current);
-      askLineRef.current = null;
+    if (!askLineRef.current) {
+      askLineRef.current = series.createPriceLine({
+        price: askPrice,
+        color: ASK_LINE_COLOR,
+        lineWidth: 1,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: "",
+      });
+    } else {
+      askLineRef.current.applyOptions({ price: askPrice });
     }
   }, [bidPrice, askPrice, chartVersion]);
 

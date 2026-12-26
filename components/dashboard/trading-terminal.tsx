@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   BarChart3,
   ChevronDown,
+  ChevronUp,
   History as HistoryIcon,
   Minimize2,
   Receipt,
@@ -27,7 +28,6 @@ import { useExecution } from "@/lib/hooks/use-execution";
 import { useLeverage } from "@/lib/hooks/use-leverage";
 import { getInstrument, watchlistSymbols } from "@/lib/mock/markets";
 import type { Quote, Quotes } from "@/lib/services/types";
-import { formatPips, spreadPips } from "@/lib/trading/calc";
 import type { CandlePaletteId } from "@/lib/trading/chart-palette";
 import type { ClosedPosition, TradeSide } from "@/lib/trading/types";
 import { cn, formatMoney, formatPrice, formatSignedPercent } from "@/lib/utils";
@@ -75,7 +75,7 @@ function DockButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-[11px] font-medium transition-colors",
+        "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-medium transition-colors",
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -263,6 +263,15 @@ export function TradingTerminal({
     return null;
   }
 
+  function stepLots(delta: number) {
+    const base = Number.isFinite(lotsValue) ? lotsValue : 0.01;
+    const next = Math.min(
+      50,
+      Math.max(0.01, Math.round((base + delta) * 100) / 100),
+    );
+    setLots(next.toFixed(2));
+  }
+
   async function executeMarket(side: TradeSide) {
     const error = lotsError();
     if (error) {
@@ -416,7 +425,7 @@ export function TradingTerminal({
   );
 
   const sideButtonBase =
-    "flex h-11 min-w-[140px] items-center justify-between gap-3 rounded-lg px-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:min-w-[180px]";
+    "flex h-12 w-full items-center justify-between gap-3 rounded-lg px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
   return (
     <div
@@ -467,7 +476,45 @@ export function TradingTerminal({
             </span>
           </div>
 
+          <div className="hidden items-center gap-2 text-[10px] text-muted-foreground xl:flex">
+            <span className="h-3 w-px bg-line" />
+            <span>
+              Balance{" "}
+              <span className="font-mono tabular-nums text-foreground/90">
+                {formatMoney(balance)}
+              </span>
+            </span>
+            <span className="rounded border border-line px-1 py-px text-[9px] uppercase tracking-wide">
+              {mode === "live" ? "Live" : "Practice"}
+            </span>
+          </div>
+
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOneClickClick}
+              disabled={verificationRequired}
+              aria-pressed={oneClick}
+              aria-label={
+                oneClick
+                  ? "Disable one-click trading"
+                  : "Enable one-click trading"
+              }
+              title={
+                oneClick
+                  ? "One-click trading is on — tap to disable"
+                  : "Enable one-click trading"
+              }
+              className={cn(
+                "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                oneClick
+                  ? "border-primary/45 bg-primary/10 text-brand"
+                  : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              {oneClick ? "1-click on" : "1-click off"}
+            </button>
             <TimeframeSelector
               value={timeframeLabel}
               onChange={onTimeframeChange}
@@ -486,8 +533,8 @@ export function TradingTerminal({
           </div>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <div className="flex items-stretch gap-1.5">
+        <div className="mt-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
             <button
               type="button"
               onClick={() => handleSidePress("sell")}
@@ -498,21 +545,49 @@ export function TradingTerminal({
                 "bg-loss text-white shadow-[0_6px_20px_-12px_rgba(255,90,95,0.8)] hover:bg-loss-dim",
               )}
             >
-              <span className="text-[11px] font-semibold uppercase tracking-[0.16em]">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.16em]">
                 Sell
               </span>
-              <span className="font-mono text-[15px] font-semibold tabular-nums">
+              <span className="font-mono text-[17px] font-semibold tabular-nums">
                 {formatPrice(quote.bid, instrument.precision)}
               </span>
             </button>
-            <div className="flex flex-col items-center justify-center rounded-lg border border-line bg-panel-soft px-2">
-              <span className="text-[8px] uppercase tracking-[0.12em] text-muted-foreground">
-                Spread
+
+            <div className="flex h-12 items-center overflow-hidden rounded-lg border border-line bg-panel-soft">
+              <span className="flex h-full flex-col justify-center pl-3.5 pr-1">
+                <span className="text-[8px] uppercase leading-none tracking-[0.14em] text-muted-foreground">
+                  Lots
+                </span>
+                <input
+                  id="terminal-lots"
+                  type="text"
+                  inputMode="decimal"
+                  value={lots}
+                  onChange={(event) => setLots(event.target.value)}
+                  aria-label="Lot size"
+                  className="mt-1 w-[72px] bg-transparent text-center font-mono text-[15px] font-medium tabular-nums text-foreground outline-none"
+                />
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-foreground/90">
-                {formatPips(spreadPips(instrument, quote.spread))}
+              <span className="flex h-full w-9 flex-col border-l border-line">
+                <button
+                  type="button"
+                  onClick={() => stepLots(0.01)}
+                  aria-label="Increase lot size"
+                  className="flex flex-1 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepLots(-0.01)}
+                  aria-label="Decrease lot size"
+                  className="flex flex-1 items-center justify-center border-t border-line text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               </span>
             </div>
+
             <button
               type="button"
               onClick={() => handleSidePress("buy")}
@@ -523,72 +598,31 @@ export function TradingTerminal({
                 "bg-primary text-primary-foreground shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset,0_8px_24px_-12px_rgba(255,207,1,0.55)] hover:bg-primary/90",
               )}
             >
-              <span className="text-[11px] font-semibold uppercase tracking-[0.16em]">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.16em]">
                 Buy
               </span>
-              <span className="font-mono text-[15px] font-semibold tabular-nums">
+              <span className="font-mono text-[17px] font-semibold tabular-nums">
                 {formatPrice(quote.ask, instrument.precision)}
               </span>
             </button>
           </div>
 
-          <label className="flex h-11 items-center gap-2 rounded-lg border border-line bg-panel-soft px-3">
-            <span className="text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-              Lots
-            </span>
-            <input
-              id="terminal-lots"
-              type="number"
-              inputMode="decimal"
-              min="0.01"
-              step="0.01"
-              value={lots}
-              onChange={(event) => setLots(event.target.value)}
-              aria-label="Lot size"
-              className="w-16 bg-transparent text-right font-mono text-[13px] tabular-nums text-foreground outline-none"
-            />
-          </label>
-
-          <button
-            type="button"
-            onClick={handleOneClickClick}
-            disabled={verificationRequired}
-            aria-pressed={oneClick}
-            aria-label={
-              oneClick ? "Disable one-click trading" : "Enable one-click trading"
-            }
-            title={
-              oneClick
-                ? "One-click trading is on — tap to disable"
-                : "Enable one-click trading"
-            }
-            className={cn(
-              "inline-flex h-11 items-center gap-2 rounded-lg border px-3 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-              oneClick
-                ? "border-primary/45 bg-primary/10 text-brand"
-                : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">
-              {oneClick ? "1-click on" : "1-click off"}
-            </span>
-          </button>
-
           {verificationRequired ? (
-            <Link
-              href="/dashboard/verification"
-              className="inline-flex h-11 items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <ShieldAlert
-                className="h-3.5 w-3.5 shrink-0 text-brand"
-                aria-hidden="true"
-              />
-              {kycStatus === "pending"
-                ? "Verification under review — live orders locked."
-                : "Verify your identity to trade live."}
-              <span className="font-medium text-brand">View</span>
-            </Link>
+            <div className="mt-2 flex">
+              <Link
+                href="/dashboard/verification"
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <ShieldAlert
+                  className="h-3.5 w-3.5 shrink-0 text-brand"
+                  aria-hidden="true"
+                />
+                {kycStatus === "pending"
+                  ? "Verification under review — live orders locked."
+                  : "Verify your identity to trade live."}
+                <span className="font-medium text-brand">View</span>
+              </Link>
+            </div>
           ) : null}
         </div>
       </header>
@@ -620,7 +654,7 @@ export function TradingTerminal({
             ) : null}
           </div>
         ) : null}
-        <div className="flex items-center gap-1 overflow-x-auto px-2 py-1.5 sm:px-3">
+        <div className="grid grid-cols-3 gap-2 px-2 py-2 sm:px-3">
           <DockButton
             active={panel === "markets"}
             onClick={() => togglePanel("markets")}
@@ -640,17 +674,6 @@ export function TradingTerminal({
             icon={HistoryIcon}
             label="History"
           />
-          <div className="ml-auto flex shrink-0 items-center gap-3 pl-3 pr-1 text-[10px] text-muted-foreground">
-            <span className="hidden sm:inline">
-              Balance{" "}
-              <span className="font-mono tabular-nums text-foreground/90">
-                {formatMoney(balance)}
-              </span>
-            </span>
-            <span className="hidden md:inline">
-              {mode === "live" ? "Live" : "Practice"}
-            </span>
-          </div>
         </div>
       </footer>
 
