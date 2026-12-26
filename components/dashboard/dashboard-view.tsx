@@ -95,9 +95,7 @@ export function DashboardView() {
             Your trading overview
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {mode === "live"
-              ? "Live account · instant execution · drag a trade line for TP/SL, press a line then tap the red ×."
-              : "Practice account · instant execution · drag a trade line for TP/SL, press a line then tap the red ×."}
+            {mode === "live" ? "Live account" : "Practice account"}
           </p>
         </div>
         <div className="flex items-center gap-2">

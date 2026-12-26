@@ -3,8 +3,8 @@ import { Activity, Coins, Gauge, Monitor, Zap } from "lucide-react";
 const items = [
   {
     icon: Zap,
-    value: "0.0 pips",
-    label: "Spreads across every market*",
+    value: "Instant",
+    label: "Execution on live pricing*",
   },
   {
     icon: Gauge,
@@ -51,7 +51,7 @@ export function TrustRow() {
           id="platforms"
           className="mt-5 flex flex-col justify-between gap-2 text-[11px] text-muted-foreground/70 sm:flex-row sm:items-center"
         >
-          <p>*Conditions apply. Leverage and spreads vary by instrument.</p>
+          <p>*Conditions apply. Leverage varies by instrument.</p>
           <p className="flex items-center gap-1.5">
             <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
             Web platform available · Desktop &amp; mobile apps coming soon

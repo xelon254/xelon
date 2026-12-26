@@ -559,15 +559,15 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 </p>
                 <p className="mt-0.5 text-muted-foreground">
                   {account.kycStatus === "pending"
-                    ? "Live orders unlock as soon as your National ID is approved. You can still close positions, adjust stops and cancel pending orders."
-                    : "Complete National ID verification before opening live positions or placing pending orders. You can still close positions, adjust stops and cancel pending orders."}
+                    ? "Your ID is under review."
+                    : "Verify your ID to trade live."}
                 </p>
                 <Link
                   href="/dashboard/verification"
                   className="mt-1 inline-flex font-medium text-brand hover:underline"
                 >
                   {account.kycStatus === "pending"
-                    ? "View verification status"
+                    ? "View status"
                     : "Verify now"}
                 </Link>
               </div>
@@ -580,14 +580,11 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground shadow-[0_0_18px_rgba(255,207,1,0.5)]">
                   <Zap className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <div>
+                <span>
                   <p className="text-[12px] font-semibold text-brand">
                     1-click trading active
                   </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    Buy now / Sell now fill on a single tap.
-                  </p>
-                </div>
+                </span>
               </div>
               <Button
                 type="button"
@@ -612,9 +609,6 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 <div>
                   <p className="text-[12px] font-semibold">
                     Activate 1-click trading
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    Tap once to fill — no confirmation window.
                   </p>
                 </div>
               </div>
@@ -719,7 +713,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 className={cn(
                   "h-10 rounded-lg border text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                   marketSide === "buy"
-                    ? "border-primary bg-primary text-primary-foreground shadow-[0_4px_16px_-6px_rgba(255,207,1,0.6)]"
+                    ? "border-gain bg-gain text-white shadow-[0_4px_16px_-6px_rgba(34,197,94,0.55)]"
                     : "border-line text-muted-foreground hover:border-line/80 hover:text-foreground",
                 )}
               >
@@ -741,20 +735,6 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
               </button>
             </div>
           )}
-
-          {pendingType ? (
-            <p className="rounded-md border border-[#A78BFA]/30 bg-[#A78BFA]/5 px-2.5 py-2 text-[10px] leading-relaxed text-muted-foreground">
-              Drag the purple preview line on the chart to position this order,
-              then press Place.
-            </p>
-          ) : preview ? (
-            <p className="rounded-md border border-primary/25 bg-primary/[0.04] px-2.5 py-2 text-[10px] leading-relaxed text-muted-foreground">
-              Drag the {preview.side === "buy" ? "buy" : "sell"} line on the
-              chart to add a level:{" "}
-              {preview.side === "buy" ? "up for TP, down for SL" : "down for TP, up for SL"}.
-              Press a stop or target line, then tap the red × to remove it.
-            </p>
-          ) : null}
 
           <div className="space-y-2">
             <Label htmlFor="lot-size">Lot size</Label>
@@ -817,10 +797,6 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 </option>
               ))}
             </select>
-            <p className="text-[10px] text-muted-foreground/60">
-              Higher leverage lowers the margin required but magnifies gains and
-              losses.
-            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -903,7 +879,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
 
           <Button
             type="submit"
-            variant={side === "buy" ? "default" : "destructive"}
+            variant={side === "buy" ? "success" : "destructive"}
             className="h-10 w-full"
             disabled={verificationRequired || placing}
           >
@@ -915,14 +891,6 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                     validLots ? lotsValue.toFixed(2) : "0.00"
                   } ${symbol}`}
           </Button>
-
-          <p className="text-center text-[10px] leading-relaxed text-muted-foreground/60">
-            {pendingType
-              ? "Preview first, drag to adjust, then place."
-              : oneClick
-                ? "One-click trading · market orders fill on a single tap."
-                : "Order ticket — market orders fill at the current price."}
-          </p>
         </form>
       </CardContent>
 
@@ -940,6 +908,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             : `${side === "buy" ? "Buy" : "Sell"} ${lotsValue.toFixed(2)} ${symbol}`
         }
         destructive={side === "sell"}
+        confirmVariant={side === "buy" ? "success" : "destructive"}
         onConfirm={handleConfirm}
         description={
           <div className="mt-2">
@@ -950,7 +919,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">Type</dt>
-                <dd className={side === "buy" ? "text-brand" : "text-loss"}>
+                <dd className={side === "buy" ? "text-gain" : "text-loss"}>
                   {pendingType
                     ? typeLabel
                     : side === "buy"

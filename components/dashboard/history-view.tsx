@@ -50,9 +50,6 @@ export function HistoryView() {
         <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[28px]">
           Closed trades
         </h1>
-        <p className="mt-1 text-[13px] text-muted-foreground">
-          Realized results from positions you have closed.
-        </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -118,7 +115,7 @@ export function HistoryView() {
           <EmptyState
             icon={Receipt}
             title="No closed trades yet"
-            description="Close a position from the terminal and the realized result will be archived here."
+            description="Closed trades will appear here."
             action={
               <Link
                 href="/dashboard"

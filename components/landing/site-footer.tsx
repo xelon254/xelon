@@ -38,7 +38,7 @@ export function SiteFooter() {
             </Link>
             <p className="mt-4 max-w-xs text-pretty text-sm leading-relaxed text-muted-foreground">
               One focused workspace for forex, metals, crypto, and synthetic
-              indices — zero spreads, flexible leverage, and instant execution.
+              indices — flexible leverage and instant execution.
             </p>
             <Badge variant="outline" className="mt-5">
               Multi-asset trading

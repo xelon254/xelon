@@ -48,7 +48,6 @@ import {
 } from "@/lib/trading/market-draft";
 import type { ModifyPendingOrderRequest, Quote } from "@/lib/services/types";
 import { getInstrument } from "@/lib/mock/markets";
-import { formatPips, spreadPips } from "@/lib/trading/calc";
 import {
   isStopLimitType,
   pendingOrderLabel,
@@ -69,11 +68,15 @@ const PriceChart = dynamic(
 );
 
 const timeframes = [
+  { label: "1m", seconds: 60, volatility: 0.00035, granularity: "M1" },
   { label: "5m", seconds: 300, volatility: 0.0007, granularity: "M5" },
   { label: "15m", seconds: 900, volatility: 0.001, granularity: "M15" },
+  { label: "30m", seconds: 1800, volatility: 0.0012, granularity: "M30" },
   { label: "1h", seconds: 3600, volatility: 0.0015, granularity: "H1" },
   { label: "4h", seconds: 14400, volatility: 0.0022, granularity: "H4" },
   { label: "1D", seconds: 86400, volatility: 0.0032, granularity: "D" },
+  { label: "1W", seconds: 604800, volatility: 0.0055, granularity: "W1" },
+  { label: "1M", seconds: 2592000, volatility: 0.0075, granularity: "MN" },
 ] as const;
 
 type Timeframe = (typeof timeframes)[number];
@@ -99,7 +102,7 @@ export function TimeframeSelector({
     <div
       role="group"
       aria-label="Chart timeframe"
-      className="flex items-center gap-0.5 rounded-lg border border-line bg-panel-soft p-0.5"
+      className="no-scrollbar flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-panel-soft p-0.5"
     >
       {timeframes.map((item) => {
         const active = item.label === value;
@@ -110,7 +113,7 @@ export function TimeframeSelector({
             onClick={() => onChange(item.label)}
             aria-pressed={active}
             className={cn(
-              "rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors",
+              "shrink-0 rounded-md px-2 py-1 font-mono text-[11px] transition-colors",
               active
                 ? "bg-accent text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -261,7 +264,7 @@ export function ChartPanel({
   const palette = getCandlePalette(activePaletteId);
   const timeframe =
     timeframes.find((item) => item.label === activeTimeframeLabel) ??
-    timeframes[2];
+    timeframes[4];
 
   function handleTimeframeChange(label: TimeframeLabel) {
     if (onTimeframeChange) {
@@ -654,9 +657,6 @@ export function ChartPanel({
                 <ChangeIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 {formatSignedPercent(quote.changePct)}
               </span>
-              <span className="text-[10px] text-muted-foreground">
-                Spread {formatPips(spreadPips(instrument, quote.spread))}
-              </span>
             </div>
           </div>
 
@@ -701,49 +701,6 @@ export function ChartPanel({
 
       <CardContent className="flex flex-1 flex-col px-2 pb-3 sm:px-3">
         <div className="min-h-[300px] flex-1">{chart}</div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-2 text-[10px] text-muted-foreground/70">
-          <span className="inline-flex items-center gap-1">
-            <span
-              className="h-0.5 w-3 rounded-full"
-              style={{ backgroundColor: LINE_COLORS.stopLoss }}
-            />
-            Stop loss
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span
-              className="h-0.5 w-3 rounded-full"
-              style={{ backgroundColor: LINE_COLORS.takeProfit }}
-            />
-            Take profit
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span
-              className="h-0.5 w-3 rounded-full"
-              style={{ backgroundColor: LINE_COLORS.pending }}
-            />
-            Pending order
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span
-              className="h-0.5 w-3 rounded-full"
-              style={{ backgroundColor: LINE_COLORS.limit }}
-            />
-            Limit
-          </span>
-          <span className="hidden sm:inline">
-            Drag the trade line for TP/SL · press a line, then tap the red ×
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-3 px-2 pt-1 text-[10px] text-muted-foreground/60">
-          <span>OHLC · {timeframe.label} candles</span>
-          <span className="hidden sm:inline">
-            {candles.loading
-              ? "Loading candles…"
-              : candles.live
-                ? "Live candles · last bar updates"
-                : "Synthetic candles · last bar updates"}
-          </span>
-        </div>
       </CardContent>
 
       {deleteDialog}

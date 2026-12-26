@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/table";
 import { instruments } from "@/lib/mock/markets";
 import { useMarketData } from "@/lib/hooks/use-market-data";
-import { formatPips, spreadPips } from "@/lib/trading/calc";
 import { formatPrice, formatSignedPercent } from "@/lib/utils";
 
 const categoryTone: Record<string, string> = {
@@ -38,8 +37,8 @@ export function MarketsTable() {
               One account. Every market.
             </h2>
             <p className="mt-4 text-pretty text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-              Forex, metals, crypto, and synthetic indices — all with
-              zero-spread bid/ask pricing that ticks while you watch.
+              Forex, metals, crypto, and synthetic indices — live bid/ask
+              pricing that ticks while you watch.
             </p>
           </div>
           <Button asChild variant="outline" className="hidden sm:inline-flex">
@@ -68,9 +67,6 @@ export function MarketsTable() {
                 <TableHead className="text-right">Bid</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">
                   Ask
-                </TableHead>
-                <TableHead className="hidden text-right md:table-cell">
-                  Spread
                 </TableHead>
                 <TableHead className="pr-4 text-right">24h change</TableHead>
                 <TableHead className="hidden pr-4 text-right sm:table-cell">
@@ -118,9 +114,6 @@ export function MarketsTable() {
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">
                       {formatPrice(quote.ask, instrument.precision)}
-                    </TableCell>
-                    <TableCell className="hidden text-right font-mono text-[12px] tabular-nums text-muted-foreground md:table-cell">
-                      {formatPips(spreadPips(instrument, quote.spread))}
                     </TableCell>
                     <TableCell className="pr-4 text-right">
                       <span

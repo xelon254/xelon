@@ -31,6 +31,8 @@
     --brand-dim: 42 100% 24%;
     --loss: 0 71% 53%;
     --loss-dim: 0 68% 45%;
+    --gain: 142 71% 35%;
+    --gain-dim: 142 70% 28%;
     --panel: 0 0% 100%;
     --panel-raised: 0 0% 99%;
     --panel-soft: 0 0% 96%;
@@ -90,6 +92,8 @@
     --brand-dim: 45 100% 42%;
     --loss: 0 100% 66%;
     --loss-dim: 0 80% 55%;
+    --gain: 142 65% 38%;
+    --gain-dim: 142 60% 31%;
     --panel: 223 50% 11%;
     --panel-raised: 223 48% 14%;
     --panel-soft: 222 57% 9%;

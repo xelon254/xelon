@@ -18,6 +18,8 @@ const buttonVariants = cva(
         ghost: "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
         destructive:
           "bg-loss text-white shadow-[0_8px_24px_-12px_rgba(255,90,95,0.55)] hover:bg-loss-dim",
+        success:
+          "bg-gain text-white shadow-[0_8px_24px_-12px_rgba(34,197,94,0.55)] hover:bg-gain-dim",
         link: "text-brand underline-offset-4 hover:underline",
       },
       size: {

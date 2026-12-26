@@ -4,7 +4,6 @@ import { ArrowDownRight, ArrowUpRight, SearchX, Star } from "lucide-react";
 
 import { EmptyState } from "@/components/empty-state";
 import { InstrumentIcon } from "@/components/instrument-icon";
-import { SpreadBadge } from "@/components/spread-badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -135,11 +134,6 @@ export function Watchlist({
                         {formatPrice(quote.bid, instrument.precision)}
                       </span>
                       <span className="mt-0.5 flex items-center justify-end gap-1">
-                        <SpreadBadge
-                          instrument={instrument}
-                          spread={quote.spread}
-                          className="px-1 py-0 text-[9px]"
-                        />
                         <span
                           className={cn(
                             "flex items-center gap-0.5 font-mono text-[10px] tabular-nums",

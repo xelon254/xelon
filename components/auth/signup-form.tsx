@@ -253,7 +253,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
         <p className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground">
           {demoPlan
             ? "Start with a practice account and $100,000 in virtual funds across forex, metals, crypto & synthetics — switch to live whenever you're ready."
-            : "Open your account in seconds. Fund it when you're ready and trade forex, metals, crypto & synthetics with zero spreads."}
+            : "Open your account in seconds. Fund it when you're ready and trade forex, metals, crypto & synthetics."}
         </p>
       </div>
 

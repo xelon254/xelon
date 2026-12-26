@@ -326,7 +326,7 @@ export function OpenPositions({
             <EmptyState
               icon={Wallet}
               title="No open positions"
-              description="Orders you place from the trade ticket will appear here with live profit and loss."
+              description="No open positions."
               action={
                 <Button
                   type="button"
@@ -366,9 +366,9 @@ export function OpenPositions({
         description={
           closing && closingPrice !== undefined ? (
             <span>
-              You are closing {closing.lots.toFixed(2)} lots at{" "}
-              {formatPrice(closingPrice, getInstrument(closing.symbol).precision)}.
-              This realizes the current profit or loss.
+              Close {closing.lots.toFixed(2)} {closing.symbol} lots at{" "}
+              {formatPrice(closingPrice, getInstrument(closing.symbol).precision)}?
+              Realized P/L settles to your balance.
             </span>
           ) : null
         }
@@ -392,10 +392,10 @@ export function OpenPositions({
         description={
           <span>
             {bulkTargets.length > 0
-              ? `This closes ${bulkTargets.length} position${
+              ? `Close ${bulkTargets.length} position${
                   bulkTargets.length === 1 ? "" : "s"
-                } at the current market price and realizes profit or loss.`
-              : "No positions match this filter right now."}
+                } at market price?`
+              : "No positions match this filter."}
           </span>
         }
       />

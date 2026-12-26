@@ -14,7 +14,6 @@ import {
 
 import { EmptyState } from "@/components/empty-state";
 import { InstrumentIcon } from "@/components/instrument-icon";
-import { SpreadBadge } from "@/components/spread-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -90,7 +89,7 @@ export function MarketsView() {
             All markets
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Forex, metals, crypto and synthetics · zero spreads.
+            Forex, metals, crypto and synthetics.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -173,9 +172,6 @@ export function MarketsView() {
                 <TableHead className="hidden text-right sm:table-cell">
                   Ask
                 </TableHead>
-                <TableHead className="hidden text-right md:table-cell">
-                  Spread
-                </TableHead>
                 <TableHead className="text-right">24h</TableHead>
                 <TableHead className="pr-4 text-right">Trade</TableHead>
               </TableRow>
@@ -217,12 +213,6 @@ export function MarketsView() {
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">
                       {formatPrice(quote.ask, instrument.precision)}
-                    </TableCell>
-                    <TableCell className="hidden text-right md:table-cell">
-                      <SpreadBadge
-                        instrument={instrument}
-                        spread={quote.spread}
-                      />
                     </TableCell>
                     <TableCell className="text-right">
                       <span

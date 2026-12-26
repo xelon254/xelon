@@ -43,9 +43,8 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
             Trade the world&apos;s markets.
           </h1>
           <p className="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-muted-foreground">
-            Zero spreads, leverage up to 1:2000, and instant execution — all
-            from one focused workspace built for people who take markets
-            seriously.
+            Leverage up to 1:2000 and instant execution — all from one focused
+            workspace built for people who take markets seriously.
           </p>
 
           <div className="mt-8 rounded-xl border border-line bg-panel/80 p-4 shadow-panel">

@@ -63,6 +63,10 @@ const config: Config = {
           DEFAULT: "hsl(var(--loss))",
           dim: "hsl(var(--loss-dim))",
         },
+        gain: {
+          DEFAULT: "hsl(var(--gain))",
+          dim: "hsl(var(--gain-dim))",
+        },
         panel: {
           DEFAULT: "hsl(var(--panel))",
           raised: "hsl(var(--panel-raised))",

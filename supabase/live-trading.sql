@@ -97,7 +97,7 @@ create policy "Read quotes"
 
 create table if not exists public.candles (
   symbol text not null references public.instruments (symbol) on delete cascade,
-  interval text not null check (interval in ('M5','M15','H1','H4','D')),
+  interval text not null check (interval in ('M1','M5','M15','M30','H1','H4','D')),
   open_time timestamptz not null,
   open numeric not null,
   high numeric not null,
@@ -105,6 +105,13 @@ create table if not exists public.candles (
   close numeric not null,
   primary key (symbol, interval, open_time)
 );
+
+-- Widen the interval check on existing databases (weekly/monthly are derived
+-- in /api/candles from the daily rows).
+alter table public.candles drop constraint if exists candles_interval_check;
+alter table public.candles
+  add constraint candles_interval_check
+  check (interval in ('M1','M5','M15','M30','H1','H4','D'));
 
 alter table public.candles enable row level security;
 

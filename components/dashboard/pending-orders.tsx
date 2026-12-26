@@ -126,7 +126,7 @@ export function PendingOrders() {
             <EmptyState
               icon={Clock4}
               title="No pending orders"
-              description="Buy limit, sell limit, stop and stop-limit orders appear here and on the chart."
+              description="No pending orders."
             />
           </div>
         ) : (
@@ -166,7 +166,7 @@ export function PendingOrders() {
                 cancelling.triggerPrice,
                 getInstrument(cancelling.symbol).precision,
               )}{" "}
-              will be removed. No position is opened.
+              will be removed.
             </span>
           ) : null
         }

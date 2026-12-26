@@ -21,6 +21,8 @@ type ConfirmDialogProps = {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** Overrides the confirm button colour; defaults from `destructive`. */
+  confirmVariant?: "default" | "destructive" | "success";
   loading?: boolean;
   onConfirm: () => void;
 };
@@ -33,6 +35,7 @@ export function ConfirmDialog({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   destructive = false,
+  confirmVariant,
   loading = false,
   onConfirm,
 }: ConfirmDialogProps) {
@@ -58,7 +61,7 @@ export function ConfirmDialog({
           </Button>
           <Button
             type="button"
-            variant={destructive ? "destructive" : "default"}
+            variant={confirmVariant ?? (destructive ? "destructive" : "default")}
             onClick={onConfirm}
             disabled={loading}
             aria-busy={loading}

@@ -83,8 +83,21 @@ const firstBid = new Map();
 const latest = new Map();
 const subs = new Map(); // deriv symbol -> symbol
 
-const CANDLE_INTERVALS = { M5: 300, M15: 900, H1: 3600, H4: 14400, D: 86400 };
+const CANDLE_INTERVALS = {
+  M1: 60,
+  M5: 300,
+  M15: 900,
+  M30: 1800,
+  H1: 3600,
+  H4: 14400,
+  D: 86400,
+};
 const CANDLE_HISTORY_COUNT = 110;
+const CANDLE_DAILY_HISTORY_COUNT = 730;
+
+function candleHistoryCount(interval) {
+  return interval === "D" ? CANDLE_DAILY_HISTORY_COUNT : CANDLE_HISTORY_COUNT;
+}
 
 /** @type {Map<string, {symbol: string, interval: string, openTime: number, open: number, high: number, low: number, close: number, dirty: boolean}>} */
 const candles = new Map();
@@ -224,7 +237,7 @@ function fetchCandleHistory() {
           ticks_history: request.deriv,
           style: "candles",
           granularity: request.seconds,
-          count: CANDLE_HISTORY_COUNT,
+          count: candleHistoryCount(request.interval),
           end: "latest",
           req_id: request.reqId,
         }),
@@ -305,7 +318,7 @@ function buildSimulatedCandles(nowSec) {
     for (const [interval, seconds] of Object.entries(CANDLE_INTERVALS)) {
       const currentBucket = Math.floor(nowSec / seconds) * seconds;
       const samples = Math.min(48, Math.max(6, Math.round(seconds / 120)));
-      for (let step = CANDLE_HISTORY_COUNT; step >= 0; step -= 1) {
+      for (let step = candleHistoryCount(interval); step >= 0; step -= 1) {
         const bucket = currentBucket - step * seconds;
         const endSec = step === 0 ? Math.max(nowSec, bucket + 1) : bucket + seconds;
         let open = null;

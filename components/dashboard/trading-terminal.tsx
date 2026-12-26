@@ -148,7 +148,7 @@ function TerminalHistoryPanel({
                 className={cn(
                   "inline-flex w-11 items-center justify-center rounded border px-1 py-0.5 text-[9px] font-semibold uppercase",
                   position.side === "buy"
-                    ? "border-brand/25 bg-brand/10 text-brand"
+                    ? "border-gain/25 bg-gain/10 text-gain"
                     : "border-loss/25 bg-loss/10 text-loss",
                 )}
               >
@@ -595,7 +595,7 @@ export function TradingTerminal({
               aria-label={`Buy ${symbol} at ${formatPrice(quote.ask, instrument.precision)}`}
               className={cn(
                 sideButtonBase,
-                "bg-primary text-primary-foreground shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset,0_8px_24px_-12px_rgba(255,207,1,0.55)] hover:bg-primary/90",
+                "bg-gain text-white shadow-[0_6px_20px_-12px_rgba(34,197,94,0.8)] hover:bg-gain-dim",
               )}
             >
               <span className="text-[12px] font-semibold uppercase tracking-[0.16em]">
@@ -618,8 +618,8 @@ export function TradingTerminal({
                   aria-hidden="true"
                 />
                 {kycStatus === "pending"
-                  ? "Verification under review — live orders locked."
-                  : "Verify your identity to trade live."}
+                  ? "Verification pending"
+                  : "Verify to trade live"}
                 <span className="font-medium text-brand">View</span>
               </Link>
             </div>
@@ -697,6 +697,7 @@ export function TradingTerminal({
             : undefined
         }
         destructive={confirmSide === "sell"}
+        confirmVariant={confirmSide === "buy" ? "success" : "destructive"}
         onConfirm={() => {
           const side = confirmSide;
           setConfirmSide(null);
@@ -716,7 +717,7 @@ export function TradingTerminal({
                   <dt className="text-muted-foreground">Type</dt>
                   <dd
                     className={
-                      confirmSide === "buy" ? "text-brand" : "text-loss"
+                      confirmSide === "buy" ? "text-gain" : "text-loss"
                     }
                   >
                     {confirmSide === "buy" ? "Buy / Long" : "Sell / Short"}
@@ -740,10 +741,6 @@ export function TradingTerminal({
                   </dd>
                 </div>
               </dl>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                Drag the entry line on the chart to add a stop loss or take
-                profit.
-              </p>
             </div>
           ) : null
         }

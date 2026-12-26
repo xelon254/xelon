@@ -15,7 +15,7 @@ const proofPoints = [
     label: "Markets across 4 asset classes",
   },
   { icon: Gauge, label: "Leverage 1:1 to 1:2000" },
-  { icon: BadgeCheck, label: "Zero-spread pricing" },
+  { icon: BadgeCheck, label: "Live streaming pricing" },
 ];
 
 export function Hero() {
@@ -62,9 +62,9 @@ export function Hero() {
 
             <p className="mt-7 max-w-lg text-pretty text-[15px] leading-relaxed text-muted-foreground sm:text-base">
               One focused workspace for forex, metals, crypto, and synthetic
-              indices. Choose your own leverage up to 1:2000, trade with zero
-              spreads, and track everything on a live watchlist and a clean
-              trade ticket — built for people who take markets seriously.
+              indices. Choose your own leverage up to 1:2000 and track
+              everything on a live watchlist and a clean trade ticket — built for
+              people who take markets seriously.
             </p>
 
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
@@ -83,7 +83,7 @@ export function Hero() {
             </div>
 
             <p className="mt-4 text-[11px] text-muted-foreground/70">
-              No deposit required · Zero spreads · Choose leverage 1:1 to 1:2000
+              No deposit required · Choose leverage 1:1 to 1:2000
             </p>
 
             <ul className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line/70 pt-6">
