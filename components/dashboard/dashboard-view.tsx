@@ -5,15 +5,21 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 
 import { useAccount } from "@/lib/hooks/use-account";
+import { useLocalStorage } from "@/lib/hooks/use-local-storage";
 import { useMarketData } from "@/lib/hooks/use-market-data";
 import { isKnownSymbol } from "@/lib/mock/markets";
-import { cn } from "@/lib/utils";
+import {
+  CHART_PALETTE_STORAGE_KEY,
+  DEFAULT_CANDLE_PALETTE_ID,
+  type CandlePaletteId,
+} from "@/lib/trading/chart-palette";
 import { AccountSummary } from "./account-summary";
-import { ChartPanel } from "./chart-panel";
+import { ChartPanel, type TimeframeLabel } from "./chart-panel";
 import { DashboardSkeleton } from "./dashboard-skeleton";
 import { OpenPositions } from "./open-positions";
 import { PendingOrders } from "./pending-orders";
 import { QuickTrade } from "./quick-trade";
+import { TradingTerminal } from "./trading-terminal";
 import { Watchlist } from "./watchlist";
 
 const FALLBACK_SYMBOL = "XAUUSD";
@@ -25,6 +31,11 @@ export function DashboardView() {
   const searchParams = useSearchParams();
   const [booted, setBooted] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [timeframeLabel, setTimeframeLabel] = useState<TimeframeLabel>("1h");
+  const [paletteId, setPaletteId] = useLocalStorage<CandlePaletteId>(
+    CHART_PALETTE_STORAGE_KEY,
+    DEFAULT_CANDLE_PALETTE_ID,
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => setBooted(true), 600);
@@ -102,54 +113,50 @@ export function DashboardView() {
 
       <AccountSummary />
 
-      <div
-        className={cn(
-          "grid gap-4 xl:gap-5",
-          zoomed
-            ? "fixed inset-0 z-40 h-dvh overflow-y-auto bg-background p-3 sm:p-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:grid-rows-1 xl:overflow-hidden"
-            : "xl:grid-cols-12",
-        )}
-        role={zoomed ? "dialog" : undefined}
-        aria-modal={zoomed ? true : undefined}
-        aria-label={zoomed ? `${selectedSymbol} trading zone` : undefined}
-      >
-        <div
-          className={cn(
-            zoomed ? "h-[56vh] xl:h-full xl:min-h-0" : "xl:col-span-8",
-          )}
-        >
+      <div className="grid gap-4 xl:gap-5 xl:grid-cols-12">
+        <div className="xl:col-span-8">
           <ChartPanel
             symbol={selectedSymbol}
             quote={quote}
+            timeframeLabel={timeframeLabel}
+            onTimeframeChange={setTimeframeLabel}
+            paletteId={paletteId}
+            onPaletteChange={setPaletteId}
             zoomed={zoomed}
-            onToggleZoom={() => setZoomed((value) => !value)}
+            onToggleZoom={() => setZoomed(true)}
           />
         </div>
-        <div
-          className={cn(
-            zoomed ? "min-h-0 xl:h-full xl:overflow-y-auto" : "xl:col-span-4",
-          )}
-        >
+        <div className="xl:col-span-4">
           <QuickTrade symbol={selectedSymbol} quote={quote} />
         </div>
-        {!zoomed ? (
-          <>
-            <div className="xl:col-span-7">
-              <Watchlist
-                quotes={quotes}
-                selectedSymbol={selectedSymbol}
-                onSelect={(symbol) => setParams({ symbol })}
-                query={query}
-                onClearQuery={() => setParams({ q: null })}
-              />
-            </div>
-            <div className="space-y-4 xl:col-span-5 xl:space-y-5">
-              <OpenPositions />
-              <PendingOrders />
-            </div>
-          </>
-        ) : null}
+        <div className="xl:col-span-7">
+          <Watchlist
+            quotes={quotes}
+            selectedSymbol={selectedSymbol}
+            onSelect={(symbol) => setParams({ symbol })}
+            query={query}
+            onClearQuery={() => setParams({ q: null })}
+          />
+        </div>
+        <div className="space-y-4 xl:col-span-5 xl:space-y-5">
+          <OpenPositions />
+          <PendingOrders />
+        </div>
       </div>
+
+      {zoomed ? (
+        <TradingTerminal
+          symbol={selectedSymbol}
+          quote={quote}
+          quotes={quotes}
+          timeframeLabel={timeframeLabel}
+          onTimeframeChange={setTimeframeLabel}
+          paletteId={paletteId}
+          onPaletteChange={setPaletteId}
+          onSelectSymbol={(symbol) => setParams({ symbol })}
+          onExit={() => setZoomed(false)}
+        />
+      ) : null}
 
       <p className="px-1 text-[10px] leading-relaxed text-muted-foreground/60">
         {mode === "live"

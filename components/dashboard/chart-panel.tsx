@@ -39,6 +39,7 @@ import {
   CHART_PALETTE_STORAGE_KEY,
   DEFAULT_CANDLE_PALETTE_ID,
   getCandlePalette,
+  type CandlePaletteId,
 } from "@/lib/trading/chart-palette";
 import {
   clearMarketDraftLevel,
@@ -76,6 +77,7 @@ const timeframes = [
 ] as const;
 
 type Timeframe = (typeof timeframes)[number];
+export type TimeframeLabel = Timeframe["label"];
 
 const LINE_COLORS = {
   buy: "#38BDF8",
@@ -86,11 +88,121 @@ const LINE_COLORS = {
   limit: "#2DD4BF",
 } as const;
 
+export function TimeframeSelector({
+  value,
+  onChange,
+}: {
+  value: TimeframeLabel;
+  onChange: (label: TimeframeLabel) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Chart timeframe"
+      className="flex items-center gap-0.5 rounded-lg border border-line bg-panel-soft p-0.5"
+    >
+      {timeframes.map((item) => {
+        const active = item.label === value;
+        return (
+          <button
+            key={item.label}
+            type="button"
+            onClick={() => onChange(item.label)}
+            aria-pressed={active}
+            className={cn(
+              "rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors",
+              active
+                ? "bg-accent text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function PaletteMenu({
+  paletteId,
+  onChange,
+}: {
+  paletteId: CandlePaletteId;
+  onChange: (id: CandlePaletteId) => void;
+}) {
+  const { resolvedTheme } = useTheme();
+  const isLight = resolvedTheme === "light";
+  const palette = getCandlePalette(paletteId);
+  const paletteColors = isLight ? palette.light : palette.dark;
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="Chart colours"
+          title="Chart colours"
+          className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="flex items-center gap-0.5" aria-hidden="true">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: paletteColors.up }}
+            />
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: paletteColors.down }}
+            />
+          </span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        {CANDLE_PALETTES.map((item) => {
+          const swatch = isLight ? item.light : item.dark;
+          const active = item.id === palette.id;
+          return (
+            <DropdownMenuItem
+              key={item.id}
+              onSelect={() => onChange(item.id)}
+              className="flex items-center justify-between gap-2"
+            >
+              <span className="flex items-center gap-2">
+                <span className="flex items-center gap-0.5" aria-hidden="true">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: swatch.up }}
+                  />
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: swatch.down }}
+                  />
+                </span>
+                <span>{item.name}</span>
+              </span>
+              {active ? (
+                <Check className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+              ) : null}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 type ChartPanelProps = {
   symbol: string;
   quote: Quote;
   zoomed?: boolean;
   onToggleZoom?: () => void;
+  /** "terminal" strips the card chrome for the full-screen trading view. */
+  variant?: "card" | "terminal";
+  timeframeLabel?: TimeframeLabel;
+  onTimeframeChange?: (label: TimeframeLabel) => void;
+  paletteId?: CandlePaletteId;
+  onPaletteChange?: (id: CandlePaletteId) => void;
 };
 
 function pendingPatch(
@@ -121,6 +233,11 @@ export function ChartPanel({
   quote,
   zoomed = false,
   onToggleZoom,
+  variant = "card",
+  timeframeLabel,
+  onTimeframeChange,
+  paletteId,
+  onPaletteChange,
 }: ChartPanelProps) {
   const instrument = getInstrument(symbol);
   const { positions, pendingOrders } = useAccount();
@@ -128,22 +245,39 @@ export function ChartPanel({
     useExecution();
   const draft = usePendingDraft();
   const marketDraft = useMarketDraft();
-  const { resolvedTheme } = useTheme();
-  const isLight = resolvedTheme === "light";
-  const [paletteId, setPaletteId] = useLocalStorage(
+  const [localTimeframeLabel, setLocalTimeframeLabel] =
+    useState<TimeframeLabel>("1h");
+  const [localPaletteId, setLocalPaletteId] = useLocalStorage<CandlePaletteId>(
     CHART_PALETTE_STORAGE_KEY,
     DEFAULT_CANDLE_PALETTE_ID,
   );
-  const palette = getCandlePalette(paletteId);
-  const paletteColors = isLight ? palette.light : palette.dark;
-  const [timeframeLabel, setTimeframeLabel] = useState<Timeframe["label"]>("1h");
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
     label: string;
   } | null>(null);
 
+  const activeTimeframeLabel = timeframeLabel ?? localTimeframeLabel;
+  const activePaletteId = paletteId ?? localPaletteId;
+  const palette = getCandlePalette(activePaletteId);
   const timeframe =
-    timeframes.find((item) => item.label === timeframeLabel) ?? timeframes[2];
+    timeframes.find((item) => item.label === activeTimeframeLabel) ??
+    timeframes[2];
+
+  function handleTimeframeChange(label: TimeframeLabel) {
+    if (onTimeframeChange) {
+      onTimeframeChange(label);
+    } else {
+      setLocalTimeframeLabel(label);
+    }
+  }
+
+  function handlePaletteChange(next: CandlePaletteId) {
+    if (onPaletteChange) {
+      onPaletteChange(next);
+    } else {
+      setLocalPaletteId(next);
+    }
+  }
 
   const candles = useMarketCandles({
     symbol,
@@ -435,6 +569,56 @@ export function ChartPanel({
     ((quote.bid + quote.ask) / 2).toFixed(instrument.precision),
   );
 
+  const chart = (
+    <PriceChart
+      candles={candles.candles}
+      livePrice={midPrice}
+      bid={quote.bid}
+      ask={quote.ask}
+      precision={instrument.precision}
+      intervalSec={timeframe.seconds}
+      palette={palette}
+      lines={lines}
+      onLineChange={handleLineChange}
+      onLineDelete={handleLineDelete}
+    />
+  );
+
+  const deleteDialog = (
+    <ConfirmDialog
+      open={Boolean(pendingDelete)}
+      onOpenChange={(open) => {
+        if (!open) {
+          setPendingDelete(null);
+        }
+      }}
+      title={
+        pendingDelete ? `Delete ${pendingDelete.label}?` : "Delete pending order?"
+      }
+      confirmLabel="Delete order"
+      cancelLabel="Keep order"
+      destructive
+      onConfirm={handleDeletePending}
+      description={
+        <span>
+          This removes the order from the chart and the pending orders list. No
+          position is opened.
+        </span>
+      }
+    />
+  );
+
+  if (variant === "terminal") {
+    return (
+      <>
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="min-h-[240px] flex-1">{chart}</div>
+        </div>
+        {deleteDialog}
+      </>
+    );
+  }
+
   return (
     <Card className="flex h-full flex-col overflow-hidden">
       <CardHeader className="gap-4 pb-3">
@@ -477,90 +661,15 @@ export function ChartPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Chart timeframe"
-              className="flex items-center gap-0.5 rounded-lg border border-line bg-panel-soft p-0.5"
-            >
-              {timeframes.map((item) => {
-                const active = item.label === timeframeLabel;
-                return (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => setTimeframeLabel(item.label)}
-                    aria-pressed={active}
-                    className={cn(
-                      "rounded-md px-2 py-1 font-mono text-[10px] transition-colors",
-                      active
-                        ? "bg-accent text-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
+            <TimeframeSelector
+              value={activeTimeframeLabel}
+              onChange={handleTimeframeChange}
+            />
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="Chart colours"
-                  title="Chart colours"
-                  className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="flex items-center gap-0.5" aria-hidden="true">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: paletteColors.up }}
-                    />
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: paletteColors.down }}
-                    />
-                  </span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                {CANDLE_PALETTES.map((item) => {
-                  const swatch = isLight ? item.light : item.dark;
-                  const active = item.id === palette.id;
-                  return (
-                    <DropdownMenuItem
-                      key={item.id}
-                      onSelect={() => setPaletteId(item.id)}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span
-                          className="flex items-center gap-0.5"
-                          aria-hidden="true"
-                        >
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: swatch.up }}
-                          />
-                          <span
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: swatch.down }}
-                          />
-                        </span>
-                        <span>{item.name}</span>
-                      </span>
-                      {active ? (
-                        <Check
-                          className="h-3.5 w-3.5 text-brand"
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                    </DropdownMenuItem>
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <PaletteMenu
+              paletteId={activePaletteId}
+              onChange={handlePaletteChange}
+            />
 
             {onToggleZoom ? (
               <button
@@ -591,18 +700,7 @@ export function ChartPanel({
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col px-2 pb-3 sm:px-3">
-        <div className="min-h-[300px] flex-1">
-          <PriceChart
-            candles={candles.candles}
-            livePrice={midPrice}
-            precision={instrument.precision}
-            intervalSec={timeframe.seconds}
-            palette={palette}
-            lines={lines}
-            onLineChange={handleLineChange}
-            onLineDelete={handleLineDelete}
-          />
-        </div>
+        <div className="min-h-[300px] flex-1">{chart}</div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-2 text-[10px] text-muted-foreground/70">
           <span className="inline-flex items-center gap-1">
             <span
@@ -648,29 +746,7 @@ export function ChartPanel({
         </div>
       </CardContent>
 
-      <ConfirmDialog
-        open={Boolean(pendingDelete)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setPendingDelete(null);
-          }
-        }}
-        title={
-          pendingDelete
-            ? `Delete ${pendingDelete.label}?`
-            : "Delete pending order?"
-        }
-        confirmLabel="Delete order"
-        cancelLabel="Keep order"
-        destructive
-        onConfirm={handleDeletePending}
-        description={
-          <span>
-            This removes the order from the chart and the pending orders list.
-            No position is opened.
-          </span>
-        }
-      />
+      {deleteDialog}
     </Card>
   );
 }

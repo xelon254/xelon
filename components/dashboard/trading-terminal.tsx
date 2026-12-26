@@ -1,0 +1,757 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  BarChart3,
+  ChevronDown,
+  History as HistoryIcon,
+  Minimize2,
+  Receipt,
+  Search,
+  ShieldAlert,
+  Wallet,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EmptyState } from "@/components/empty-state";
+import { InstrumentIcon } from "@/components/instrument-icon";
+import { Input } from "@/components/ui/input";
+import { useAccount } from "@/lib/hooks/use-account";
+import { useExecution } from "@/lib/hooks/use-execution";
+import { useLeverage } from "@/lib/hooks/use-leverage";
+import { getInstrument, watchlistSymbols } from "@/lib/mock/markets";
+import type { Quote, Quotes } from "@/lib/services/types";
+import { formatPips, spreadPips } from "@/lib/trading/calc";
+import type { CandlePaletteId } from "@/lib/trading/chart-palette";
+import type { ClosedPosition, TradeSide } from "@/lib/trading/types";
+import { cn, formatMoney, formatPrice, formatSignedPercent } from "@/lib/utils";
+import {
+  ChartPanel,
+  PaletteMenu,
+  TimeframeSelector,
+  type TimeframeLabel,
+} from "./chart-panel";
+import { OpenPositions } from "./open-positions";
+import { PendingOrders } from "./pending-orders";
+
+const ONE_CLICK_KEY = "xelon.one-click-trading";
+
+type TerminalPanel = "markets" | "trades" | "history" | null;
+
+type TradingTerminalProps = {
+  symbol: string;
+  quote: Quote;
+  quotes: Quotes;
+  timeframeLabel: TimeframeLabel;
+  onTimeframeChange: (label: TimeframeLabel) => void;
+  paletteId: CandlePaletteId;
+  onPaletteChange: (id: CandlePaletteId) => void;
+  onSelectSymbol: (symbol: string) => void;
+  onExit: () => void;
+};
+
+function DockButton({
+  active,
+  onClick,
+  icon: Icon,
+  label,
+  badge,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: LucideIcon;
+  label: string;
+  badge?: number;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-[11px] font-medium transition-colors",
+        active
+          ? "bg-accent text-foreground"
+          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+      )}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {label}
+      {badge ? (
+        <span className="rounded-full bg-primary/15 px-1.5 font-mono text-[9px] leading-4 text-brand">
+          {badge}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function TerminalHistoryPanel({
+  closedPositions,
+}: {
+  closedPositions: ClosedPosition[];
+}) {
+  const rows = useMemo(
+    () => [...closedPositions].sort((a, b) => b.closedAt - a.closedAt),
+    [closedPositions],
+  );
+  const total = rows.reduce(
+    (sum, position) => sum + position.realizedPnl,
+    0,
+  );
+
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        icon={Receipt}
+        title="No closed trades yet"
+        description="Positions you close will be archived here with their realized result."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>
+          {rows.length} closed trade{rows.length === 1 ? "" : "s"}
+        </span>
+        <span>
+          Realized P/L{" "}
+          <span
+            className={cn(
+              "font-mono tabular-nums",
+              total >= 0 ? "text-brand" : "text-loss",
+            )}
+          >
+            {formatMoney(total)}
+          </span>
+        </span>
+      </div>
+      <ul className="divide-y divide-line/60 overflow-hidden rounded-lg border border-line/70">
+        {rows.map((position) => {
+          const instrument = getInstrument(position.symbol);
+          const positive = position.realizedPnl >= 0;
+          const Icon = positive ? ArrowUpRight : ArrowDownRight;
+          return (
+            <li
+              key={position.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-panel/40 px-3 py-2.5"
+            >
+              <span
+                className={cn(
+                  "inline-flex w-11 items-center justify-center rounded border px-1 py-0.5 text-[9px] font-semibold uppercase",
+                  position.side === "buy"
+                    ? "border-brand/25 bg-brand/10 text-brand"
+                    : "border-loss/25 bg-loss/10 text-loss",
+                )}
+              >
+                {position.side}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] font-medium">
+                  {position.symbol}{" "}
+                  <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                    {position.lots.toFixed(2)} lots
+                  </span>
+                </p>
+                <p className="mt-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                  {formatPrice(position.openPrice, instrument.precision)} →{" "}
+                  {formatPrice(position.closePrice, instrument.precision)} ·{" "}
+                  {new Intl.DateTimeFormat("en-US", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }).format(position.closedAt)}
+                </p>
+              </div>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5 font-mono text-[12px] font-medium tabular-nums",
+                  positive ? "text-brand" : "text-loss",
+                )}
+              >
+                <Icon className="h-3 w-3" aria-hidden="true" />
+                {formatMoney(position.realizedPnl)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export function TradingTerminal({
+  symbol,
+  quote,
+  quotes,
+  timeframeLabel,
+  onTimeframeChange,
+  paletteId,
+  onPaletteChange,
+  onSelectSymbol,
+  onExit,
+}: TradingTerminalProps) {
+  const instrument = getInstrument(symbol);
+  const {
+    positions,
+    pendingOrders,
+    closedPositions,
+    balance,
+    kycStatus,
+    mode,
+  } = useAccount();
+  const { placeOrder } = useExecution();
+  const leverage = useLeverage();
+  const [panel, setPanel] = useState<TerminalPanel>(null);
+  const [lots, setLots] = useState("0.10");
+  const [placingSide, setPlacingSide] = useState<TradeSide | null>(null);
+  const [confirmSide, setConfirmSide] = useState<TradeSide | null>(null);
+  const [oneClick, setOneClick] = useState(false);
+  const [enableOneClickOpen, setEnableOneClickOpen] = useState(false);
+  const [marketQuery, setMarketQuery] = useState("");
+
+  const verificationRequired = mode === "live" && kycStatus !== "approved";
+  const lotsValue = Number.parseFloat(lots);
+  const validLots = Number.isFinite(lotsValue) && lotsValue > 0 && lotsValue <= 50;
+  const positive = quote.changePct >= 0;
+  const ChangeIcon = positive ? ArrowUpRight : ArrowDownRight;
+  const tradeCount = positions.length + pendingOrders.length;
+
+  useEffect(() => {
+    try {
+      setOneClick(window.localStorage.getItem(ONE_CLICK_KEY) === "1");
+    } catch {
+      // Storage is optional; one-click stays off.
+    }
+  }, []);
+
+  function persistOneClick(next: boolean) {
+    setOneClick(next);
+    try {
+      window.localStorage.setItem(ONE_CLICK_KEY, next ? "1" : "0");
+    } catch {
+      // In-memory choice still applies for this session.
+    }
+  }
+
+  function handleOneClickClick() {
+    if (verificationRequired) {
+      return;
+    }
+    if (oneClick) {
+      persistOneClick(false);
+      toast.info("One-click trading off");
+      return;
+    }
+    setEnableOneClickOpen(true);
+  }
+
+  function lotsError(): string | null {
+    if (!Number.isFinite(lotsValue) || lotsValue <= 0) {
+      return "Enter a lot size greater than 0.";
+    }
+    if (lotsValue > 50) {
+      return "Maximum 50 lots.";
+    }
+    return null;
+  }
+
+  async function executeMarket(side: TradeSide) {
+    const error = lotsError();
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    if (placingSide || verificationRequired || !validLots) {
+      return;
+    }
+    const execPrice = side === "buy" ? quote.ask : quote.bid;
+    setPlacingSide(side);
+    let result: Awaited<ReturnType<typeof placeOrder>>;
+    try {
+      result = await placeOrder({
+        symbol,
+        side,
+        lots: lotsValue,
+        price: execPrice,
+        leverage,
+      });
+    } finally {
+      setPlacingSide(null);
+    }
+    if (!result.ok) {
+      toast.error(result.message ?? "Order could not be placed.");
+      return;
+    }
+    toast.success(
+      `${side === "buy" ? "Buy" : "Sell"} ${lotsValue.toFixed(2)} ${symbol} opened @ ${formatPrice(result.position.openPrice, instrument.precision)}`,
+    );
+  }
+
+  function handleSidePress(side: TradeSide) {
+    if (verificationRequired || placingSide) {
+      return;
+    }
+    const error = lotsError();
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    if (oneClick) {
+      void executeMarket(side);
+      return;
+    }
+    setConfirmSide(side);
+  }
+
+  function togglePanel(next: Exclude<TerminalPanel, null>) {
+    setPanel((current) => (current === next ? null : next));
+  }
+
+  function focusLots() {
+    setPanel(null);
+    window.setTimeout(() => {
+      document.getElementById("terminal-lots")?.focus();
+    }, 0);
+  }
+
+  const normalizedQuery = marketQuery.trim().toLowerCase();
+  const visibleMarkets = watchlistSymbols
+    .map((item) => ({ symbol: item, instrument: getInstrument(item) }))
+    .filter(
+      ({ symbol: itemSymbol, instrument: itemInstrument }) =>
+        !normalizedQuery ||
+        itemSymbol.toLowerCase().includes(normalizedQuery) ||
+        itemInstrument.name.toLowerCase().includes(normalizedQuery),
+    );
+
+  const marketList = (
+    <div className="space-y-3">
+      <div className="relative max-w-sm">
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          value={marketQuery}
+          onChange={(event) => setMarketQuery(event.target.value)}
+          placeholder="Search markets…"
+          aria-label="Search markets"
+          className="h-9 pl-8 text-[12px]"
+        />
+      </div>
+      {visibleMarkets.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">
+          No markets match “{marketQuery}”.
+        </p>
+      ) : (
+        <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+          {visibleMarkets.map(({ symbol: itemSymbol, instrument: item }) => {
+            const itemQuote = quotes[itemSymbol];
+            if (!itemQuote) {
+              return null;
+            }
+            const selected = itemSymbol === symbol;
+            const itemPositive = itemQuote.changePct >= 0;
+            return (
+              <button
+                key={itemSymbol}
+                type="button"
+                onClick={() => {
+                  onSelectSymbol(itemSymbol);
+                  setPanel(null);
+                }}
+                aria-pressed={selected}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                  selected
+                    ? "border-primary/40 bg-primary/[0.06]"
+                    : "border-line/70 bg-panel-soft/40 hover:border-line hover:bg-accent/40",
+                )}
+              >
+                <InstrumentIcon
+                  symbol={itemSymbol}
+                  category={item.category}
+                  size={18}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5 text-[12px] font-medium">
+                    {itemSymbol}
+                    {selected ? (
+                      <span className="text-[9px] uppercase tracking-wide text-brand">
+                        Selected
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block truncate text-[10px] text-muted-foreground">
+                    {item.name}
+                  </span>
+                </span>
+                <span className="text-right">
+                  <span className="block font-mono text-[12px] tabular-nums text-foreground/90">
+                    {formatPrice(itemQuote.bid, item.precision)}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-mono text-[10px] tabular-nums",
+                      itemPositive ? "text-brand" : "text-loss",
+                    )}
+                  >
+                    {formatSignedPercent(itemQuote.changePct)}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const sideButtonBase =
+    "flex h-11 min-w-[140px] items-center justify-between gap-3 rounded-lg px-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:min-w-[180px]";
+
+  return (
+    <div
+      role="dialog"
+      aria-modal
+      aria-label={`${symbol} trading terminal`}
+      className="fixed inset-0 z-40 flex h-dvh flex-col overflow-hidden bg-background text-foreground"
+    >
+      <header className="border-b border-line bg-panel/70 px-3 py-2 sm:px-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => togglePanel("markets")}
+            aria-expanded={panel === "markets"}
+            className="inline-flex h-10 items-center gap-2.5 rounded-lg border border-line bg-panel-soft px-2.5 text-left transition-colors hover:border-line/80 hover:bg-accent/60"
+          >
+            <InstrumentIcon
+              symbol={symbol}
+              category={instrument.category}
+              size={20}
+            />
+            <span className="flex items-center gap-3">
+              <span className="flex items-center gap-1 text-[13px] font-semibold">
+                {symbol}
+                <ChevronDown
+                  className="h-3.5 w-3.5 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="hidden text-[10px] text-muted-foreground lg:inline">
+                {instrument.name}
+              </span>
+            </span>
+          </button>
+
+          <div className="hidden items-baseline gap-2 md:flex">
+            <span className="font-mono text-[18px] font-medium tabular-nums">
+              {formatPrice(quote.bid, instrument.precision)}
+            </span>
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 font-mono text-[11px] font-medium tabular-nums",
+                positive ? "text-brand" : "text-loss",
+              )}
+            >
+              <ChangeIcon className="h-3 w-3" aria-hidden="true" />
+              {formatSignedPercent(quote.changePct)}
+            </span>
+          </div>
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <TimeframeSelector
+              value={timeframeLabel}
+              onChange={onTimeframeChange}
+            />
+            <PaletteMenu paletteId={paletteId} onChange={onPaletteChange} />
+            <button
+              type="button"
+              onClick={onExit}
+              aria-label="Exit zoom"
+              title="Exit zoom (Esc)"
+              className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Exit zoom</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex items-stretch gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleSidePress("sell")}
+              disabled={verificationRequired || Boolean(placingSide)}
+              aria-label={`Sell ${symbol} at ${formatPrice(quote.bid, instrument.precision)}`}
+              className={cn(
+                sideButtonBase,
+                "bg-loss text-white shadow-[0_6px_20px_-12px_rgba(255,90,95,0.8)] hover:bg-loss-dim",
+              )}
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-[0.16em]">
+                Sell
+              </span>
+              <span className="font-mono text-[15px] font-semibold tabular-nums">
+                {formatPrice(quote.bid, instrument.precision)}
+              </span>
+            </button>
+            <div className="flex flex-col items-center justify-center rounded-lg border border-line bg-panel-soft px-2">
+              <span className="text-[8px] uppercase tracking-[0.12em] text-muted-foreground">
+                Spread
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-foreground/90">
+                {formatPips(spreadPips(instrument, quote.spread))}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSidePress("buy")}
+              disabled={verificationRequired || Boolean(placingSide)}
+              aria-label={`Buy ${symbol} at ${formatPrice(quote.ask, instrument.precision)}`}
+              className={cn(
+                sideButtonBase,
+                "bg-primary text-primary-foreground shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset,0_8px_24px_-12px_rgba(255,207,1,0.55)] hover:bg-primary/90",
+              )}
+            >
+              <span className="text-[11px] font-semibold uppercase tracking-[0.16em]">
+                Buy
+              </span>
+              <span className="font-mono text-[15px] font-semibold tabular-nums">
+                {formatPrice(quote.ask, instrument.precision)}
+              </span>
+            </button>
+          </div>
+
+          <label className="flex h-11 items-center gap-2 rounded-lg border border-line bg-panel-soft px-3">
+            <span className="text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+              Lots
+            </span>
+            <input
+              id="terminal-lots"
+              type="number"
+              inputMode="decimal"
+              min="0.01"
+              step="0.01"
+              value={lots}
+              onChange={(event) => setLots(event.target.value)}
+              aria-label="Lot size"
+              className="w-16 bg-transparent text-right font-mono text-[13px] tabular-nums text-foreground outline-none"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={handleOneClickClick}
+            disabled={verificationRequired}
+            aria-pressed={oneClick}
+            aria-label={
+              oneClick ? "Disable one-click trading" : "Enable one-click trading"
+            }
+            title={
+              oneClick
+                ? "One-click trading is on — tap to disable"
+                : "Enable one-click trading"
+            }
+            className={cn(
+              "inline-flex h-11 items-center gap-2 rounded-lg border px-3 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+              oneClick
+                ? "border-primary/45 bg-primary/10 text-brand"
+                : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">
+              {oneClick ? "1-click on" : "1-click off"}
+            </span>
+          </button>
+
+          {verificationRequired ? (
+            <Link
+              href="/dashboard/verification"
+              className="inline-flex h-11 items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <ShieldAlert
+                className="h-3.5 w-3.5 shrink-0 text-brand"
+                aria-hidden="true"
+              />
+              {kycStatus === "pending"
+                ? "Verification under review — live orders locked."
+                : "Verify your identity to trade live."}
+              <span className="font-medium text-brand">View</span>
+            </Link>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 px-2 py-1.5 sm:px-3">
+        <ChartPanel
+          variant="terminal"
+          symbol={symbol}
+          quote={quote}
+          timeframeLabel={timeframeLabel}
+          onTimeframeChange={onTimeframeChange}
+          paletteId={paletteId}
+          onPaletteChange={onPaletteChange}
+        />
+      </div>
+
+      <footer className="border-t border-line bg-panel/80">
+        {panel ? (
+          <div className="h-[38vh] max-h-[26rem] overflow-y-auto border-b border-line bg-background/40 p-3 sm:p-4">
+            {panel === "markets" ? marketList : null}
+            {panel === "trades" ? (
+              <div className="grid gap-3 lg:grid-cols-2">
+                <OpenPositions onOpenTrade={focusLots} />
+                <PendingOrders />
+              </div>
+            ) : null}
+            {panel === "history" ? (
+              <TerminalHistoryPanel closedPositions={closedPositions} />
+            ) : null}
+          </div>
+        ) : null}
+        <div className="flex items-center gap-1 overflow-x-auto px-2 py-1.5 sm:px-3">
+          <DockButton
+            active={panel === "markets"}
+            onClick={() => togglePanel("markets")}
+            icon={BarChart3}
+            label="Markets"
+          />
+          <DockButton
+            active={panel === "trades"}
+            onClick={() => togglePanel("trades")}
+            icon={Wallet}
+            label="Open trades"
+            badge={tradeCount}
+          />
+          <DockButton
+            active={panel === "history"}
+            onClick={() => togglePanel("history")}
+            icon={HistoryIcon}
+            label="History"
+          />
+          <div className="ml-auto flex shrink-0 items-center gap-3 pl-3 pr-1 text-[10px] text-muted-foreground">
+            <span className="hidden sm:inline">
+              Balance{" "}
+              <span className="font-mono tabular-nums text-foreground/90">
+                {formatMoney(balance)}
+              </span>
+            </span>
+            <span className="hidden md:inline">
+              {mode === "live" ? "Live" : "Practice"}
+            </span>
+          </div>
+        </div>
+      </footer>
+
+      <ConfirmDialog
+        open={Boolean(confirmSide)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirmSide(null);
+          }
+        }}
+        title={
+          confirmSide
+            ? `Confirm ${confirmSide === "buy" ? "BUY" : "SELL"} order`
+            : ""
+        }
+        confirmLabel={
+          confirmSide
+            ? `${confirmSide === "buy" ? "Buy" : "Sell"} ${
+                Number.isFinite(lotsValue) ? lotsValue.toFixed(2) : "0.00"
+              } ${symbol}`
+            : undefined
+        }
+        destructive={confirmSide === "sell"}
+        onConfirm={() => {
+          const side = confirmSide;
+          setConfirmSide(null);
+          if (side) {
+            void executeMarket(side);
+          }
+        }}
+        description={
+          confirmSide ? (
+            <div className="mt-2">
+              <dl className="space-y-2 rounded-lg border border-line bg-panel-soft p-3 text-[12px]">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">Symbol</dt>
+                  <dd className="font-mono font-medium">{symbol}</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">Type</dt>
+                  <dd
+                    className={
+                      confirmSide === "buy" ? "text-brand" : "text-loss"
+                    }
+                  >
+                    {confirmSide === "buy" ? "Buy / Long" : "Sell / Short"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">Lot size</dt>
+                  <dd className="font-mono">
+                    {Number.isFinite(lotsValue)
+                      ? lotsValue.toFixed(2)
+                      : "0.00"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">Price</dt>
+                  <dd className="font-mono">
+                    {formatPrice(
+                      confirmSide === "buy" ? quote.ask : quote.bid,
+                      instrument.precision,
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                Drag the entry line on the chart to add a stop loss or take
+                profit.
+              </p>
+            </div>
+          ) : null
+        }
+      />
+
+      <ConfirmDialog
+        open={enableOneClickOpen}
+        onOpenChange={setEnableOneClickOpen}
+        title="Enable one-click trading?"
+        confirmLabel="Enable one-click"
+        onConfirm={() => {
+          setEnableOneClickOpen(false);
+          persistOneClick(true);
+          toast.success("One-click trading on", {
+            description: "Sell and Buy fill instantly on a single tap.",
+          });
+        }}
+        description={
+          <div className="mt-2 space-y-2 text-[12px] leading-relaxed">
+            <p>
+              Sell and Buy will execute immediately at the current price with no
+              confirmation step — just like MT5.
+            </p>
+            <p className="text-muted-foreground">
+              Leveraged trading is high risk. You can lose more than your
+              deposit. This warning is shown once — after that, orders execute
+              on a single tap.
+            </p>
+          </div>
+        }
+      />
+    </div>
+  );
+}

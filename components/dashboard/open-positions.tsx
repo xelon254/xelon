@@ -195,7 +195,11 @@ function PositionRow({
   );
 }
 
-export function OpenPositions() {
+export function OpenPositions({
+  onOpenTrade,
+}: {
+  onOpenTrade?: () => void;
+} = {}) {
   const { quotes } = useMarketData();
   const { positions } = useAccount();
   const { closePosition } = useExecution();
@@ -324,7 +328,12 @@ export function OpenPositions() {
               title="No open positions"
               description="Orders you place from the trade ticket will appear here with live profit and loss."
               action={
-                <Button type="button" variant="outline" size="sm" onClick={focusTicket}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenTrade ?? focusTicket}
+                >
                   Open a trade
                 </Button>
               }

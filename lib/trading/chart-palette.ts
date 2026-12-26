@@ -1,5 +1,5 @@
 export type CandlePaletteId =
-  | "tradingview"
+  | "teal-red"
   | "ocean"
   | "carbon"
   | "violet"
@@ -14,8 +14,8 @@ export type CandlePalette = {
 
 export const CANDLE_PALETTES: CandlePalette[] = [
   {
-    id: "tradingview",
-    name: "TradingView",
+    id: "teal-red",
+    name: "Teal / Red",
     dark: { up: "#26A69A", down: "#EF5350" },
     light: { up: "#0E8F85", down: "#D93B3B" },
   },
@@ -47,7 +47,7 @@ export const CANDLE_PALETTES: CandlePalette[] = [
 
 export const CHART_PALETTE_STORAGE_KEY = "xelon:chart-palette";
 
-export const DEFAULT_CANDLE_PALETTE_ID: CandlePaletteId = "tradingview";
+export const DEFAULT_CANDLE_PALETTE_ID: CandlePaletteId = "teal-red";
 
 export function isCandlePaletteId(value: unknown): value is CandlePaletteId {
   return (

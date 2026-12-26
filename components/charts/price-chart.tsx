@@ -54,6 +54,9 @@ export type ChartLine = {
 type PriceChartProps = {
   candles: Candle[];
   livePrice: number;
+  /** Current bid/ask, drawn as horizontal price lines like MT5. */
+  bid?: number;
+  ask?: number;
   precision: number;
   intervalSec: number;
   palette: CandlePalette;
@@ -91,6 +94,8 @@ type MenuState = {
 
 const HIT_RADIUS_PX = 7;
 const CLICK_SLOP_PX = 4;
+const BID_LINE_COLOR = "#38BDF8";
+const ASK_LINE_COLOR = "#EF4444";
 
 function withAlpha(hex: string, alpha: number): string {
   const value = hex.replace("#", "");
@@ -139,6 +144,8 @@ function removeLabel(meta: ChartLineMeta): string {
 export function PriceChart({
   candles,
   livePrice,
+  bid,
+  ask,
   precision,
   intervalSec,
   palette,
@@ -152,6 +159,8 @@ export function PriceChart({
   const lastCandleRef = useRef<Candle | null>(null);
   const fittedIntervalRef = useRef<number | null>(null);
   const overlaysRef = useRef<Map<string, OverlayEntry>>(new Map());
+  const bidLineRef = useRef<IPriceLine | null>(null);
+  const askLineRef = useRef<IPriceLine | null>(null);
   const draggingRef = useRef<DragState | null>(null);
   const previewLineRef = useRef<IPriceLine | null>(null);
   const precisionRef = useRef(precision);
@@ -249,8 +258,7 @@ export function PriceChart({
       borderVisible: false,
       wickUpColor: withAlpha(candleColors.up, dark ? 0.75 : 0.65),
       wickDownColor: withAlpha(candleColors.down, dark ? 0.7 : 0.65),
-      priceLineColor: chrome.priceLine,
-      priceLineStyle: LineStyle.Dashed,
+      priceLineVisible: false,
     });
 
     chartRef.current = chart;
@@ -459,12 +467,63 @@ export function PriceChart({
       draggingRef.current = null;
       previewLineRef.current = null;
       overlaysRef.current.clear();
+      bidLineRef.current = null;
+      askLineRef.current = null;
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
       lastCandleRef.current = null;
     };
   }, [precision, isLight, palette]);
+
+  const bidPrice = bid ?? livePrice;
+  const askPrice = ask ?? livePrice;
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (
+      !series ||
+      !Number.isFinite(bidPrice) ||
+      !Number.isFinite(askPrice) ||
+      bidPrice <= 0 ||
+      askPrice <= 0
+    ) {
+      return;
+    }
+    const hasSpread = askPrice > bidPrice + 1e-9;
+    if (!bidLineRef.current) {
+      bidLineRef.current = series.createPriceLine({
+        price: bidPrice,
+        color: BID_LINE_COLOR,
+        lineWidth: 1,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: hasSpread ? "BID" : "BID / ASK",
+      });
+    } else {
+      bidLineRef.current.applyOptions({
+        price: bidPrice,
+        title: hasSpread ? "BID" : "BID / ASK",
+      });
+    }
+    if (hasSpread) {
+      if (!askLineRef.current) {
+        askLineRef.current = series.createPriceLine({
+          price: askPrice,
+          color: ASK_LINE_COLOR,
+          lineWidth: 1,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: "ASK",
+        });
+      } else {
+        askLineRef.current.applyOptions({ price: askPrice });
+      }
+    } else if (askLineRef.current) {
+      series.removePriceLine(askLineRef.current);
+      askLineRef.current = null;
+    }
+  }, [bidPrice, askPrice, chartVersion]);
 
   useEffect(() => {
     const series = seriesRef.current;
