@@ -169,7 +169,7 @@ export type DepositFailureReason =
 
 /**
  * Result of starting a deposit. `invoiceId` is what the client polls with
- * `checkDepositStatus`; `checkoutRequestId` is Safaricom's STK handle.
+ * `checkDepositStatus`; `checkoutRequestId` is ZetuPay's paymentKey.
  */
 export type DepositResult =
   | { ok: true; invoiceId: string; checkoutRequestId: string }

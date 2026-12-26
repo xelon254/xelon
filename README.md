@@ -76,7 +76,7 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
 | Quick Trade | **Real execution** — live orders call `open_live_position`; margin is checked server-side, the fill price comes from the latest stored quote, and live order placement requires approved KYC. Practice orders fill locally. |
 | Close position | **Real** — live closes call `close_live_position`, which settles P&L and credits the balance in one transaction. |
-| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push when `MPESA_*` is configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
+| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push when `ZETUPAY_SECRET_KEY` is configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
 | Google / Apple sign-in | **UI only** — buttons show a "coming soon" toast; OAuth flows are out of scope |
 | Markets, Wallet, History, Settings pages | **Implemented** — live quotes, funding, closed-trade log, profile/theme/notification preferences |
 | Contact form | **Real validation** — server action; delivers to `support.xelonmarkets@xelonmarkets.tech` through Resend when `RESEND_API_KEY` is set |
@@ -97,7 +97,7 @@ All market, execution, and account access goes through typed adapters in `lib/se
 
 | Mode | Quotes | Account state | Execution | Payments |
 | --- | --- | --- | --- | --- |
-| `live` (production) | `market_quotes` table, streamed by `scripts/trading-worker.mjs`; falls back to the practice stream in the browser only if the table is stale | Supabase `profiles.balance`, `positions`, `trade_history`, `pending_orders` for `auth.uid()` | Server-side RPCs: market and pending orders, TP/SL, stop-out at 50% margin level | Manual till deposits and M-Pesa STK Push (when configured); withdrawals after admin approval |
+| `live` (production) | `market_quotes` table, streamed by `scripts/trading-worker.mjs`; falls back to the practice stream in the browser only if the table is stale | Supabase `profiles.balance`, `positions`, `trade_history`, `pending_orders` for `auth.uid()` | Server-side RPCs: market and pending orders, TP/SL, stop-out at 50% margin level | Manual till deposits and ZetuPay M-Pesa STK Push (when configured); withdrawals after admin approval |
 | `demo` (Practice) | Random walk in `lib/services/demo/market-data.ts` | `localStorage` under `xelon.*` | Simulated fills | Simulated |
 
 Set `NEXT_PUBLIC_DATA_MODE=live` in `.env.local` for production. Run `supabase/live-trading.sql` and start the worker first — without fresh quotes the app returns “Market data is unavailable right now.”
@@ -148,38 +148,35 @@ The worker reads `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from
 
 ---
 
-## M-Pesa deposits (Daraja)
+## M-Pesa deposits (ZetuPay STK Push)
 
-Live mode supports real M-Pesa STK Push deposits through Safaricom's Daraja API (`@kepas/daraja-js`). Demo mode is untouched: deposits stay local, take 2 seconds, and never call Safaricom.
+Live mode supports real M-Pesa STK Push deposits through **ZetuPay** (a Kenyan M-Pesa gateway). ZetuPay handles the Safaricom STK prompt; this app creates a pending deposit, asks ZetuPay to push the prompt, then credits the wallet when ZetuPay confirms payment (webhook + status polling fallback). Demo mode is untouched.
 
 ### Flow
 
-1. The deposit modal (live mode, Deposit tab) collects a Kenyan phone number and an amount in KES, with a minimum of **$5** (KES 645 at the default 129 rate, rounded up so it never credits less than $5). Instant STK Push is currently marked “Coming soon” in the UI; Manual Till Deposit is the active flow.
-2. [`initiateDeposit`](app/actions/mpesa.ts) validates the phone/amount, inserts a pending row into `deposit_intents`, and asks Daraja to send an STK Push.
-3. Safaricom posts the result to `/api/mpesa/callback?token=…` ([`app/api/mpesa/callback/route.ts`](app/api/mpesa/callback/route.ts)).
-4. The callback verifies the token, validates the body shape, checks idempotency, verifies the amount, then calls `finalize_deposit` — a security-definer function that marks the intent completed and credits `profiles.balance` in one transaction.
-5. While waiting, the modal polls `checkDepositStatus` every 2 seconds for up to 60 seconds, showing “Waiting for M-Pesa confirmation…”.
+1. The deposit modal (live mode, Deposit tab) defaults to **Instant STK Push** and collects a Kenyan phone number and an amount in KES (minimum **$5** / KES 645 at the default 129 rate, rounded up so it never credits less than $5). **Manual Till Deposit** remains available as the alternative.
+2. [`initiateDeposit`](app/actions/mpesa.ts) validates the phone/amount, rate-limits, inserts a pending row into `deposit_intents`, and calls ZetuPay `POST /api/v1/payment/stk-push` with `{ amount, phoneNumber, reference }` (our invoice id, also sent as the `Idempotency-Key` header) and `identifier` = user id. The API authenticates with `Authorization: Bearer <ZETUPAY_SECRET_KEY>` against `https://pay.zetupay.co.ke`, and returns a `paymentKey` which is stored in `deposit_intents.checkout_request_id`.
+3. ZetuPay POSTs successful payments to `/api/mpesa/callback` ([`app/api/mpesa/callback/route.ts`](app/api/mpesa/callback/route.ts)), configured once in the ZetuPay dashboard under **Developers → Transaction Callback Endpoints**. The route verifies the `x-zetupay-signature` header (`t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">` keyed with the wallet's live Secret Key; timestamps older than 5 minutes or invalid signatures get `401`), ignores subscription events and non-success statuses, matches `reference` to `deposit_intents.invoice_id`, and calls `finalize_deposit` — a security-definer function that marks the intent completed and credits `profiles.balance` in one transaction.
+4. While waiting, the modal polls `checkDepositStatus` every 2 seconds (up to 60s). The status action also does a safe fallback lookup via ZetuPay `GET /api/v1/payment/stk-push/{paymentKey}` and finalizes if the webhook was missed. Failed, cancelled or expired prompts never send a webhook, so polling is how the modal shows the M-Pesa failure reason (e.g. cancelled prompt, insufficient balance, wrong PIN).
 
-### Where to put your M-Pesa keys
+### Where to put your ZetuPay keys
 
 | Variable | Where to get it |
 | --- | --- |
-| `MPESA_CONSUMER_KEY` | Daraja Portal → My Apps → your app → Keys tab |
-| `MPESA_CONSUMER_SECRET` | Daraja Portal → My Apps → your app → Keys tab |
-| `MPESA_SHORTCODE` | Your Till / Paybill number (sandbox: `174379`) |
-| `MPESA_PASSKEY` | Daraja Portal → your app → Lipa na M-Pesa Online → Passkey |
-| `MPESA_ENVIRONMENT` | `sandbox` or `production` |
-| `MPESA_CALLBACK_SECRET` | Generate yourself: `openssl rand -hex 32` |
+| `ZETUPAY_SECRET_KEY` | ZetuPay dashboard -> your wallet Secret Key (`sk_live_...` or `sk_test_...`, server-only). Sent as `Authorization: Bearer`. Test keys still send real M-Pesa prompts; responses are only labelled `environment: "test"`. |
+| `ZETUPAY_WEBHOOK_SECRET` | Optional. ZetuPay signs payment webhooks with the wallet's **live** Secret Key even when requests use a test key, so set this to the live key only while `ZETUPAY_SECRET_KEY` holds a test key. |
 | `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` locally, your HTTPS URL when deployed |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → `service_role` (server-only) |
-| `NEXT_PUBLIC_USD_KES_RATE` | Fixed USD→KES rate for crediting deposits and dual display (default `129`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase -> Project Settings -> API -> `service_role` (server-only) |
+| `NEXT_PUBLIC_USD_KES_RATE` | Fixed USD->KES rate for crediting deposits and dual display (default `129`) |
 | `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Your buy-goods Till number, shown in the Manual Till Deposit form |
 
-Customers pay in KES; the wallet balance is USD. Each deposit stores the KES amount for matching and credits `KES / NEXT_PUBLIC_USD_KES_RATE` (rounded to cents) to `profiles.balance`. The wallet and dashboard show the KES equivalent beneath dollar amounts, and each live deposit lists both the KES paid and the USD credited. The rate is fixed at build time — no live FX feed — so accounting stays deterministic.
+**Webhook setup:** in the ZetuPay dashboard **Developers** page, add `https://YOUR_DOMAIN/api/mpesa/callback` under **Transaction Callback Endpoints**. There is no per-request callback URL field. ZetuPay cannot reach localhost — use a public tunnel (e.g. ngrok) for local testing.
+
+**Notes:** customers pay in KES; the wallet balance is USD. Each deposit stores the KES amount and credits `KES / NEXT_PUBLIC_USD_KES_RATE` (rounded to cents) to `profiles.balance`. The legacy Daraja `MPESA_*` env vars and `lib/mpesa/client.ts` are kept only as reference; the active STK flow lives in [`lib/zetupay/client.ts`](lib/zetupay/client.ts), [`app/actions/mpesa.ts`](app/actions/mpesa.ts) and [`app/api/mpesa/callback/route.ts`](app/api/mpesa/callback/route.ts).
 
 ### Manual till deposits (admin approval)
 
-The live deposit modal has two modes: **Instant STK Push** (Daraja, disabled and labelled “Coming soon”) and **Manual Till Deposit**, the active flow:
+The live deposit modal has two modes: **Instant STK Push** (ZetuPay, active when `ZETUPAY_SECRET_KEY` is set) and **Manual Till Deposit**:
 
 1. The customer sends money to the till (`NEXT_PUBLIC_MPESA_TILL_NUMBER`, account name “Malihub Enterprises”), then submits the amount and the M-Pesa receipt code in the deposit modal.
 2. [`submitManualDeposit`](app/actions/manual-deposit.ts) normalizes the code (uppercase, spaces removed), requires 8–12 letters/digits, and inserts a `pending` row in `manual_deposits`. The receipt column is unique, so a code can only be used once — duplicates get “This receipt code has already been used.”
@@ -231,7 +228,7 @@ The app and the price worker run on the same VPS. The app listens on `127.0.0.1:
 1. **DNS** — at your registrar, point the apex `A` record to the VPS IP (`191.215.47.158`) and create a `www` `CNAME` (or `A`) for the same host. Wait for propagation before requesting the certificate.
 2. **SSL** — `sudo certbot --nginx -d xelonmarkets.tech -d www.xelonmarkets.tech --redirect`.
 3. **nginx** — set `server_name xelonmarkets.tech www.xelonmarkets.tech;` and proxy `/` to `http://127.0.0.1:3000` with `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. Add `client_max_body_size 24m;` so three KYC photos (up to 8 MB each) can be uploaded. Reload with `sudo nginx -t && sudo systemctl reload nginx`.
-4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, and `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too). Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon-app --update-env`.
+4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too), and `ZETUPAY_SECRET_KEY` (plus `ZETUPAY_WEBHOOK_SECRET` only while using a test key). Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon-app --update-env`.
 5. **Supabase Auth** — set Site URL to `https://xelonmarkets.tech` and add `https://xelonmarkets.tech/auth/callback` to Redirect URLs.
 6. **Email** — verify `xelonmarkets.tech` in Resend, then set `CONTACT_FROM_EMAIL="Xelon Market <support.xelonmarkets@xelonmarkets.tech>"` and keep `CONTACT_TO_EMAIL=support.xelonmarkets@xelonmarkets.tech`. Add the Resend DNS records (SPF/DKIM) at the same registrar.
 7. **Processes** — `pm2 start npm --name xelon-app -- start` for the web app and `pm2 start scripts/trading-worker.mjs --name xelon-worker --update-env` for quotes and order processing; `pm2 save`.
@@ -246,43 +243,40 @@ Add these under Vercel → Project → Settings → Environment Variables (Produ
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Publishable / anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only secret key (never `NEXT_PUBLIC_`) |
 | `NEXT_PUBLIC_DATA_MODE` | `live` (or `demo`) |
-| `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_ENVIRONMENT`, `MPESA_CALLBACK_SECRET` | As above |
+| `ZETUPAY_SECRET_KEY` | Wallet Secret Key sent as `Authorization: Bearer` (`sk_live_...`); add `ZETUPAY_WEBHOOK_SECRET` only if this is a test key |
 | `NEXT_PUBLIC_APP_URL` | `https://your-domain` |
 | `NEXT_PUBLIC_USD_KES_RATE` | `129` (or your rate) |
 | `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Your till number for manual deposits |
 | `RESEND_API_KEY`, `CONTACT_FROM_EMAIL`, `CONTACT_TO_EMAIL` | Contact form delivery |
 
 - `NEXT_PUBLIC_APP_URL` can be omitted on Vercel: the callback URL then derives from `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL`. Set it explicitly when you use a custom domain.
-- Safaricom must be able to reach the deployment. Disable Vercel **Deployment Protection** for the domain you test — protected deployments answer `401` and callbacks never arrive.
+- ZetuPay must be able to reach `/api/mpesa/callback` over public HTTPS. Disable Vercel **Deployment Protection** for the domain you test — protected deployments answer `401` and webhook deliveries fail.
 - Add the deployed origin to Supabase → Authentication → URL Configuration (Site URL and Redirect URLs) so email links point at the right domain.
 - Redeploy after changing any `NEXT_PUBLIC_*` variable: those are inlined at build time.
 
-### Testing against sandbox
+### Testing ZetuPay
 
-- Sandbox shortcode is `174379`; test MSISDN is `254708374149`; the sandbox PIN is documented in the Daraja portal.
-- Set `MPESA_ENVIRONMENT=sandbox` and use the sandbox consumer key/secret/passkey.
-- Safaricom must reach the callback URL over the public internet, so localhost will not work. Start a tunnel (e.g. `ngrok http 3000`), set `NEXT_PUBLIC_APP_URL` to the tunnel's HTTPS URL, restart the dev server, then deposit from the modal.
-- Watch the server logs: the callback logs the checkout id and outcome (`completed`, `already_completed`, `mismatch`, `failed`) — never full phone numbers or credentials.
+- ZetuPay has no sandbox: both `sk_test_...` and `sk_live_...` keys send real M-Pesa prompts. Test keys only label API responses with `environment: "test"`.
+- The webhook URL is set once in the ZetuPay dashboard **Developers → Transaction Callback Endpoints**. ZetuPay cannot reach localhost, so start a tunnel (e.g. `ngrok http 3000`) and register its HTTPS URL plus `/api/mpesa/callback`, or test on the VPS domain.
+- Payment webhooks are signed with the wallet's **live** Secret Key even when API calls use a test key. If `ZETUPAY_SECRET_KEY` is `sk_test_...`, also set `ZETUPAY_WEBHOOK_SECRET` to the live key so signatures verify.
+- Watch the server logs: the callback logs `[zetupay] <reference> -> <outcome>` (`completed`, `already_completed`, `mismatch`) — never full phone numbers or credentials.
 
 ### Switching to production
 
-1. Set `MPESA_ENVIRONMENT=production`.
-2. Replace all four Daraja credentials (consumer key/secret, shortcode, passkey) with live values.
-3. Update `NEXT_PUBLIC_APP_URL` (and its Vercel env var) to the deployed HTTPS origin, then redeploy.
-4. Make a small real deposit to confirm the callback lands and the intent reaches `completed`.
+1. Replace `ZETUPAY_SECRET_KEY` with the wallet's live key (`sk_live_...`) and remove `ZETUPAY_WEBHOOK_SECRET` if it was only used with a test key.
+2. Confirm `https://xelonmarkets.tech/api/mpesa/callback` is listed under **Developers → Transaction Callback Endpoints** in the ZetuPay dashboard and that the wallet has service tokens/plan active (HTTP `402` means no tokens/plan).
+3. Update `NEXT_PUBLIC_APP_URL` to the deployed HTTPS origin, restart PM2, and make a small real deposit to confirm the webhook lands and the intent reaches `completed`.
 
-### Rotating the callback secret without downtime
+### Rotating the webhook secret without downtime
 
-1. Generate a new secret with `openssl rand -hex 32`.
-2. Set it in Vercel → Environment Variables and redeploy. The route compares the URL token to the env value, so callbacks for in-flight intents that still carry the old token return 404. Safaricom retries callbacks; if you need to accept both during the window, temporarily have the route accept the previous secret too.
-3. Reconcile any pending intents whose callbacks were rejected during the switch.
+Payment webhooks are verified with the wallet's live Secret Key (`sk_live_...`). Rotate the key in the ZetuPay dashboard, update `ZETUPAY_SECRET_KEY` (or `ZETUPAY_WEBHOOK_SECRET`) on the server, and restart PM2 promptly. Webhooks signed with the old key fail verification with `401` during the window; ZetuPay retries deliveries for ~30s, 2m, 10m, 30m and 60m, and any pending intent can still be reconciled by the modal's status-polling fallback (`GET /api/v1/payment/stk-push/{paymentKey}`).
 
 ### Security notes
 
-- The callback is public. Three layers protect it: the `?token=` shared secret (constant-time comparison; mismatch returns 404), the body-shape guard, and the `deposit_intents` idempotency check.
+- The callback is public. Protections: `x-zetupay-signature` HMAC-SHA256 over `<t>.<raw body>` with a 5-minute timestamp window (constant-time comparison; invalid returns `401`), the `deposit_intents` idempotency check, and `finalize_deposit`'s amount check.
 - `finalize_deposit` is `security definer` with `EXECUTE` revoked from `anon`/`authenticated` — only the service role (server) can credit balances.
 - Deposit attempts are rate limited to 3 per user per 10 minutes in memory; move this to Upstash Redis (or similar) before production.
-- No component imports `lib/mpesa/**`; only the server action and the callback route do.
+- No component imports `lib/mpesa/**` or `lib/zetupay/**`; only the server action and the callback route do.
 
 ---
 

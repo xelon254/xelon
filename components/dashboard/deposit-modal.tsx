@@ -116,7 +116,7 @@ export function DepositModal({
   const [error, setError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>("form");
-  const [liveFlow, setLiveFlow] = useState<LiveFlow>("manual");
+  const [liveFlow, setLiveFlow] = useState<LiveFlow>("instant");
   const [receipt, setReceipt] = useState("");
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
@@ -140,7 +140,7 @@ export function DepositModal({
       setStage("form");
       setError(null);
       setPhoneError(null);
-      setLiveFlow("manual");
+      setLiveFlow("instant");
       setReceipt("");
       setReceiptError(null);
       setManualSubmitting(false);
@@ -172,7 +172,9 @@ export function DepositModal({
       : amountValue > 0 && amountValue <= amountCap);
 
   const methodLabel =
-    methods.find((item) => item.id === method)?.label ?? "Bank transfer";
+    tab === "deposit" && liveDeposit
+      ? (manualDeposit ? "M-Pesa Till (manual)" : "M-Pesa STK Push (ZetuPay)")
+      : methods.find((item) => item.id === method)?.label ?? "Bank transfer";
   const displayAmount = validAmount
     ? liveDeposit
       ? formatKes(amountValue)
@@ -184,7 +186,7 @@ export function DepositModal({
     setStage("form");
     setError(null);
     setPhoneError(null);
-    setLiveFlow("manual");
+    setLiveFlow("instant");
     setReceipt("");
     setReceiptError(null);
     setSentSummary(null);
@@ -384,18 +386,18 @@ export function DepositModal({
         if (result.reason === "INVALID_PHONE") {
           setPhoneError("Enter a valid Safaricom number, e.g. 0712 345 678.");
         } else if (result.reason === "PAYMENTS_NOT_ENABLED") {
-          toast.error("M-Pesa is not configured yet.", {
+          toast.error("ZetuPay STK Push is not configured yet.", {
             description:
-              "Add the MPESA_* and SUPABASE_SERVICE_ROLE_KEY variables to .env.local and restart the server.",
+              "Add ZETUPAY_SECRET_KEY and SUPABASE_SERVICE_ROLE_KEY to .env.local, then restart the server.",
           });
         } else if (result.reason === "INVALID_AMOUNT") {
           setError(
             `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(LIVE_MAX_KES)}. Minimum deposit is $${MIN_DEPOSIT_USD}.`,
           );
         } else if (result.reason === "DARAJA_ERROR") {
-          toast.error("M-Pesa request failed", {
+          toast.error("STK push request failed", {
             description:
-              "Too many attempts or Safaricom rejected the request. Try again shortly.",
+              "Too many attempts or the payment provider rejected the request. Try again shortly.",
           });
         } else {
           toast.error("Deposit failed", {
@@ -478,7 +480,7 @@ export function DepositModal({
           <DialogDescription>
             Balance {formatMoney(balance)} (≈ {formatKes(kesFromUsd(balance))}) ·{" "}
             {mode === "live"
-              ? "deposits and withdrawals are confirmed by an admin."
+              ? "STK deposits confirm automatically; manual till/withdrawals need admin confirmation."
               : "movements update your account instantly."}
           </DialogDescription>
         </DialogHeader>
@@ -521,7 +523,7 @@ export function DepositModal({
                   id: "instant",
                   label: "Instant STK Push",
                   icon: Smartphone,
-                  soon: true,
+                  soon: false,
                 },
                 {
                   id: "manual",
