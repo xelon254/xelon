@@ -83,11 +83,13 @@ const timeframes = [
 type Timeframe = (typeof timeframes)[number];
 export type TimeframeLabel = Timeframe["label"];
 
+// MetaTrader 5 "Green on Black" defaults: bull/bar-up Lime, bear/bar-down and
+// stop levels Red.
 const LINE_COLORS = {
-  buy: "#22C55E",
-  sell: "#EF4444",
-  stopLoss: "#EF4444",
-  takeProfit: "#22C55E",
+  buy: "#00FF00",
+  sell: "#FF0000",
+  stopLoss: "#FF0000",
+  takeProfit: "#00FF00",
 } as const;
 
 export function TimeframeSelector({

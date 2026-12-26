@@ -94,17 +94,12 @@ type MenuState = {
 
 const HIT_RADIUS_PX = 7;
 const CLICK_SLOP_PX = 4;
-// MT5 defaults: Bid = DodgerBlue, Ask = Red.
-const BID_LINE_COLOR = "#1E90FF";
+// MT5 "Green on Black" defaults: Bid = LightSlateGray, Ask = Red.
+const BID_LINE_COLOR = "#778899";
 const ASK_LINE_COLOR = "#FF0000";
-
-function withAlpha(hex: string, alpha: number): string {
-  const value = hex.replace("#", "");
-  const red = Number.parseInt(value.slice(0, 2), 16);
-  const green = Number.parseInt(value.slice(2, 4), 16);
-  const blue = Number.parseInt(value.slice(4, 6), 16);
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-}
+// MT5 stop levels (SL/TP previews): Red / Lime.
+const STOP_LINE_COLOR = "#FF0000";
+const TARGET_LINE_COLOR = "#00FF00";
 
 function anchorMetaOf(meta?: ChartLineMeta): AnchorMeta | null {
   if (meta?.kind === "positionEntry" || meta?.kind === "marketEntry") {
@@ -256,9 +251,11 @@ export function PriceChart({
     const series = chart.addSeries(CandlestickSeries, {
       upColor: candleColors.up,
       downColor: candleColors.down,
-      borderVisible: false,
-      wickUpColor: withAlpha(candleColors.up, dark ? 0.75 : 0.65),
-      wickDownColor: withAlpha(candleColors.down, dark ? 0.7 : 0.65),
+      borderVisible: true,
+      borderUpColor: candleColors.up,
+      borderDownColor: candleColors.down,
+      wickUpColor: candleColors.up,
+      wickDownColor: candleColors.down,
       priceLineVisible: false,
     });
 
@@ -297,7 +294,7 @@ export function PriceChart({
     }
 
     function applyPreview(field: ProtectionField, price: number) {
-      const color = field === "takeProfit" ? "#22C55E" : "#EF4444";
+      const color = field === "takeProfit" ? TARGET_LINE_COLOR : STOP_LINE_COLOR;
       const title = field === "takeProfit" ? "TP" : "SL";
       if (!previewLineRef.current) {
         previewLineRef.current = series.createPriceLine({

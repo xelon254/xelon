@@ -1,5 +1,5 @@
 export type CandlePaletteId =
-  | "teal-red"
+  | "mt5"
   | "ocean"
   | "carbon"
   | "violet"
@@ -14,10 +14,11 @@ export type CandlePalette = {
 
 export const CANDLE_PALETTES: CandlePalette[] = [
   {
-    id: "teal-red",
-    name: "Teal / Red",
-    dark: { up: "#26A69A", down: "#EF5350" },
-    light: { up: "#0E8F85", down: "#D93B3B" },
+    // MetaTrader 5 "Green on Black" defaults: clrLime / clrRed.
+    id: "mt5",
+    name: "MT5 Green / Red",
+    dark: { up: "#00FF00", down: "#FF0000" },
+    light: { up: "#00FF00", down: "#FF0000" },
   },
   {
     id: "ocean",
@@ -47,7 +48,7 @@ export const CANDLE_PALETTES: CandlePalette[] = [
 
 export const CHART_PALETTE_STORAGE_KEY = "xelon:chart-palette";
 
-export const DEFAULT_CANDLE_PALETTE_ID: CandlePaletteId = "teal-red";
+export const DEFAULT_CANDLE_PALETTE_ID: CandlePaletteId = "mt5";
 
 export function isCandlePaletteId(value: unknown): value is CandlePaletteId {
   return (
