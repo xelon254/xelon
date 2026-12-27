@@ -45,6 +45,7 @@ export interface PaymentRepository {
     paymentId: string,
     providerReference: string,
     updatedAt: string,
+    checkoutRequestId?: string | null,
   ): Promise<Payment>;
   updatePaymentIfPending(
     paymentId: string,
@@ -273,11 +274,15 @@ export class SupabasePaymentRepository implements PaymentRepository {
     paymentId: string,
     providerReference: string,
     updatedAt: string,
+    checkoutRequestId?: string | null,
   ): Promise<Payment> {
     const { data, error } = await this.supabase
       .from("payments")
       .update({
         provider_reference: providerReference,
+        ...(checkoutRequestId
+          ? { checkout_request_id: checkoutRequestId }
+          : {}),
         updated_at: updatedAt,
       })
       .eq("id", paymentId)

@@ -220,6 +220,9 @@ export class PayHeroClient implements PayHeroGateway {
           },
         );
       }
+      const checkoutRequestId =
+        (json ? readScalarString(json.CheckoutRequestID) : null) ??
+        (json ? readScalarString(json.checkout_request_id) : null);
       if (status.toUpperCase() === "FAILED") {
         throw new PayHeroApiError(
           `PayHero rejected the STK Push request (HTTP ${result.status}): payment status FAILED.`,
@@ -231,7 +234,11 @@ export class PayHeroClient implements PayHeroGateway {
           },
         );
       }
-      return { reference, status };
+      return {
+        reference,
+        status,
+        ...(checkoutRequestId ? { checkoutRequestId } : {}),
+      };
     }
 
     const ambiguous = result.status === 429 || result.status >= 500;

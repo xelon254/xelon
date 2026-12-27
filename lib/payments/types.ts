@@ -58,6 +58,7 @@ export type StkPushRequest = {
 export type PayHeroStkPushResponse = {
   reference: string;
   status: string;
+  checkoutRequestId?: string;
 };
 
 export type PayHeroQueryResult =

@@ -65,7 +65,11 @@ describe("PayHeroClient STK Push", () => {
       externalReference: "xel_abc123",
     });
 
-    expect(result).toEqual({ reference: "E8UWT7CLUW", status: "QUEUED" });
+    expect(result).toEqual({
+      reference: "E8UWT7CLUW",
+      status: "QUEUED",
+      checkoutRequestId: "ws_CO_123",
+    });
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe("https://backend.payhero.co.ke/api/v2/payments");
     expect(requests[0].init?.method).toBe("POST");

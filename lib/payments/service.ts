@@ -206,6 +206,7 @@ export class PaymentService {
         payment.id,
         payheroResponse.reference,
         this.nowIso(),
+        payheroResponse.checkoutRequestId ?? null,
       );
     } catch (error) {
       this.logFor(context).error(
@@ -228,6 +229,9 @@ export class PaymentService {
       this.fields(context, {
         paymentId: updated.id,
         providerReference: updated.providerReference,
+        ...(payheroResponse.checkoutRequestId
+          ? { checkoutRequestId: payheroResponse.checkoutRequestId }
+          : {}),
         amount: updated.amount,
         phone: maskPhone(updated.phone),
       }),
