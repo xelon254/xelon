@@ -37,6 +37,7 @@ import {
   minKesDeposit,
   usdFromKes,
 } from "@/lib/currency";
+import { normalizeKenyanPhone } from "@/lib/payments/phone";
 import { useAccount } from "@/lib/hooks/use-account";
 import type { DepositStatusResult } from "@/lib/services/types";
 import { cn, formatMoney } from "@/lib/utils";
@@ -92,8 +93,7 @@ const TILL_NUMBER = process.env.NEXT_PUBLIC_MPESA_TILL_NUMBER?.trim() ?? "";
 const TILL_ACCOUNT_NAME = "Malihub Enterprises";
 
 function isValidPhone(value: string): boolean {
-  const digits = value.replace(/[\s\-().+]/g, "");
-  return /^(?:254|0)[71]\d{8}$/.test(digits);
+  return normalizeKenyanPhone(value) !== null;
 }
 
 type DepositModalProps = {
@@ -173,7 +173,7 @@ export function DepositModal({
 
   const methodLabel =
     tab === "deposit" && liveDeposit
-      ? (manualDeposit ? "M-Pesa Till (manual)" : "M-Pesa STK Push (ZetuPay)")
+      ? (manualDeposit ? "M-Pesa Till (manual)" : "M-Pesa STK Push")
       : methods.find((item) => item.id === method)?.label ?? "Bank transfer";
   const displayAmount = validAmount
     ? liveDeposit
@@ -386,9 +386,9 @@ export function DepositModal({
         if (result.reason === "INVALID_PHONE") {
           setPhoneError("Enter a valid Safaricom number, e.g. 0712 345 678.");
         } else if (result.reason === "PAYMENTS_NOT_ENABLED") {
-          toast.error("ZetuPay STK Push is not configured yet.", {
+          toast.error("M-Pesa STK Push is not configured yet.", {
             description:
-              "Add ZETUPAY_SECRET_KEY and SUPABASE_SERVICE_ROLE_KEY to .env.local, then restart the server.",
+              "Add the DARAJA_* variables and SUPABASE_SERVICE_ROLE_KEY to .env.local, then restart the server.",
           });
         } else if (result.reason === "INVALID_AMOUNT") {
           setError(

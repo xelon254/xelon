@@ -3,18 +3,19 @@
 import { randomUUID } from "node:crypto";
 
 import { minKesDeposit, usdFromKes } from "@/lib/currency";
-import {
-  getZetuPayPayment,
-  initiateZetuPayStkPush,
-  zetuPayFailureReason,
-} from "@/lib/zetupay/client";
-import { ZetuPayConfigurationError } from "@/lib/zetupay/errors";
+import { PaymentError } from "@/lib/payments/errors";
+import { getPaymentService } from "@/lib/payments/instance";
+import { normalizeKenyanPhone } from "@/lib/payments/phone";
+import { consumeRateLimit } from "@/lib/payments/rate-limit";
 import type {
   DepositResult,
   DepositStatusResult,
 } from "@/lib/services/types";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
+import {
+  createServiceClient,
+  SupabaseServiceConfigurationError,
+} from "@/lib/supabase/service";
 
 const MIN_AMOUNT = minKesDeposit();
 const MAX_AMOUNT = 150_000;
@@ -22,52 +23,60 @@ const MAX_AMOUNT = 150_000;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_ATTEMPTS = 3;
 
-// In-memory only: per-instance and lost on deploy. Move this to a shared
-// store before production traffic.
-const attemptsByUser = new Map<string, number[]>();
+const RECONCILE_FALLBACK_AFTER_MS = 15_000;
+const RECONCILE_FALLBACK_INTERVAL_MS = 15_000;
+
+// Best-effort throttle for the modal's missed-callback fallback. The durable
+// background reconciler sweeps older PENDING payments independently.
+const lastReconcileAttempt = new Map<string, number>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/**
- * Accepts 2547XXXXXXXX, 2541XXXXXXXX, 07XXXXXXXX and 01XXXXXXXX (spaces,
- * dashes, parentheses and a leading + are tolerated) and returns the
- * 254-prefixed form. Returns null for anything else.
- */
-function normalizePhone(raw: string): string | null {
-  const digits = raw.replace(/[\s\-().+]/g, "");
-  if (!/^(?:254|0)[71]\d{8}$/.test(digits)) {
-    return null;
+function logEvent(
+  level: "info" | "warn" | "error",
+  event: string,
+  fields: Record<string, unknown>,
+): void {
+  const line = JSON.stringify({
+    ts: new Date().toISOString(),
+    level,
+    event,
+    ...fields,
+  });
+  if (level === "error") console.error(line);
+  else if (level === "warn") console.warn(line);
+  else console.info(line);
+}
+
+function mapStatusRow(row: Record<string, unknown>): DepositStatusResult {
+  const status = typeof row.status === "string" ? row.status : "";
+
+  if (status === "completed") {
+    return {
+      status: "completed",
+      receipt: typeof row.mpesa_receipt === "string" ? row.mpesa_receipt : "",
+    };
   }
-  return digits.startsWith("0") ? `254${digits.slice(1)}` : digits;
-}
-
-function isRateLimited(userId: string, now: number): boolean {
-  const recent = (attemptsByUser.get(userId) ?? []).filter(
-    (timestamp) => now - timestamp < RATE_LIMIT_WINDOW_MS,
-  );
-  attemptsByUser.set(userId, recent);
-  return recent.length >= RATE_LIMIT_MAX_ATTEMPTS;
-}
-
-function recordAttempt(userId: string, now: number): void {
-  const recent = (attemptsByUser.get(userId) ?? []).filter(
-    (timestamp) => now - timestamp < RATE_LIMIT_WINDOW_MS,
-  );
-  recent.push(now);
-  attemptsByUser.set(userId, recent);
-}
-
-function maskPhone(phone: string): string {
-  return phone.replace(/(\d{3})\d+(\d{3})/, "$1****$2");
+  if (status === "failed" || status === "mismatch") {
+    return {
+      status: "failed",
+      reason:
+        typeof row.failure_reason === "string" &&
+        row.failure_reason.length > 0
+          ? row.failure_reason
+          : "Payment was not completed.",
+    };
+  }
+  return { status: "pending" };
 }
 
 export async function initiateDeposit(input: {
   phone: string;
   amount: number;
 }): Promise<DepositResult> {
-  const phone = normalizePhone(
+  const phone = normalizeKenyanPhone(
     typeof input.phone === "string" ? input.phone : "",
   );
   if (!phone) {
@@ -91,27 +100,41 @@ export async function initiateDeposit(input: {
     return { ok: false, reason: "UNKNOWN" };
   }
 
-  const now = Date.now();
-  if (isRateLimited(user.id, now)) {
-    console.warn(
-      `[zetupay] deposit rate limit hit for user ${user.id.slice(0, 8)}`,
-    );
+  const limit = consumeRateLimit(`deposit:${user.id}`, {
+    limit: RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  });
+  if (!limit.allowed) {
+    logEvent("warn", "deposit.rate_limited", {
+      userIdPrefix: user.id.slice(0, 8),
+      retryAfterSeconds: limit.retryAfterSeconds,
+    });
     return { ok: false, reason: "DARAJA_ERROR" };
   }
-  recordAttempt(user.id, now);
 
   const invoiceId = `dep_${user.id.slice(0, 8)}_${Date.now()}_${randomUUID().slice(0, 8)}`;
 
   let service: ReturnType<typeof createServiceClient>;
+  let paymentService: ReturnType<typeof getPaymentService>;
   try {
     service = createServiceClient();
+    paymentService = getPaymentService();
   } catch (error) {
-    console.error(
-      `[zetupay] service client unavailable for ${invoiceId}: ${
-        error instanceof Error ? error.message : "unknown error"
-      }`,
-    );
-    return { ok: false, reason: "PAYMENTS_NOT_ENABLED" };
+    if (
+      (error instanceof PaymentError && error.code === "CONFIGURATION_ERROR") ||
+      error instanceof SupabaseServiceConfigurationError
+    ) {
+      logEvent("warn", "deposit.payments_not_configured", {
+        invoiceId,
+        message: error.message,
+      });
+      return { ok: false, reason: "PAYMENTS_NOT_ENABLED" };
+    }
+    logEvent("error", "deposit.service_unavailable", {
+      invoiceId,
+      message: error instanceof Error ? error.message : "unknown error",
+    });
+    return { ok: false, reason: "UNKNOWN" };
   }
 
   const { error: insertError } = await service.from("deposit_intents").insert({
@@ -123,57 +146,79 @@ export async function initiateDeposit(input: {
     status: "pending",
   });
   if (insertError) {
-    console.error(
-      `[zetupay] failed to create deposit intent ${invoiceId}: ${insertError.message}`,
-    );
+    logEvent("error", "deposit.intent_insert_failed", {
+      invoiceId,
+      message: insertError.message,
+    });
     return { ok: false, reason: "UNKNOWN" };
   }
 
   try {
-    const result = await initiateZetuPayStkPush({
-      amount: input.amount,
-      phoneNumber: phone,
-      reference: invoiceId,
-      identifier: user.id,
-      idempotencyKey: invoiceId,
-    });
+    const result = await paymentService.initiateStkPush(
+      {
+        phone,
+        amount: input.amount,
+        accountRef: invoiceId,
+        description: "Xelon deposit",
+        idempotencyKey: invoiceId,
+      },
+      { userId: user.id, requestId: invoiceId },
+    );
 
-    // deposit_intents.checkout_request_id stores ZetuPay's paymentKey: the
-    // status endpoint takes it and finalize_deposit matches on it.
+    const checkoutRequestId = result.payment.checkoutRequestId;
+    if (!checkoutRequestId) {
+      throw new PaymentError(
+        "DARAJA_ERROR",
+        502,
+        "Daraja did not return a CheckoutRequestID.",
+      );
+    }
+
+    // deposit_intents.checkout_request_id stores Daraja's CheckoutRequestID;
+    // finalize_deposit matches on it and the callback/reconcile fallback can
+    // also link through accountRef (invoiceId) if this write is missed.
     const { error: updateError } = await service
       .from("deposit_intents")
-      .update({ checkout_request_id: result.paymentKey })
+      .update({ checkout_request_id: checkoutRequestId })
       .eq("invoice_id", invoiceId);
     if (updateError) {
-      console.error(
-        `[zetupay] failed to store paymentKey for ${invoiceId}: ${updateError.message}`,
-      );
-      await service
-        .from("deposit_intents")
-        .update({
-          status: "failed",
-          failure_reason: "Could not store payment key",
-        })
-        .eq("invoice_id", invoiceId);
-      return { ok: false, reason: "UNKNOWN" };
+      logEvent("error", "deposit.checkout_id_store_failed", {
+        invoiceId,
+        checkoutRequestId,
+        message: updateError.message,
+      });
     }
 
     return {
       ok: true,
       invoiceId,
-      checkoutRequestId: result.paymentKey,
+      checkoutRequestId,
     };
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "unknown error";
-    console.error(
-      `[zetupay] STK push failed for ${invoiceId} (${maskPhone(phone)}): ${detail}`,
-    );
+    const failure =
+      error instanceof PaymentError
+        ? error
+        : new PaymentError(
+            "DARAJA_ERROR",
+            502,
+            "The STK Push request failed.",
+          );
+    logEvent("error", "deposit.stk_push_failed", {
+      invoiceId,
+      userIdPrefix: user.id.slice(0, 8),
+      code: failure.code,
+      message: failure.message,
+    });
     await service
       .from("deposit_intents")
-      .update({ status: "failed", failure_reason: "STK push failed" })
-      .eq("invoice_id", invoiceId);
+      .update({
+        status: "failed",
+        failure_reason: failure.message.slice(0, 500),
+      })
+      .eq("invoice_id", invoiceId)
+      .eq("status", "pending");
 
-    if (error instanceof ZetuPayConfigurationError) {
+    if (failure.code === "CONFIGURATION_ERROR") {
       return { ok: false, reason: "PAYMENTS_NOT_ENABLED" };
     }
     return { ok: false, reason: "DARAJA_ERROR" };
@@ -199,9 +244,12 @@ export async function checkDepositStatus(
     return { status: "not_found" };
   }
 
+  const selectColumns =
+    "status, mpesa_receipt, failure_reason, checkout_request_id, amount, created_at";
+
   const { data, error } = await supabase
     .from("deposit_intents")
-    .select("status, mpesa_receipt, failure_reason, checkout_request_id, amount")
+    .select(selectColumns)
     .eq("invoice_id", invoiceId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -215,98 +263,63 @@ export async function checkDepositStatus(
     return { status: "not_found" };
   }
 
-  const status = typeof row.status === "string" ? row.status : "";
-
-  if (status === "completed") {
-    return {
-      status: "completed",
-      receipt: typeof row.mpesa_receipt === "string" ? row.mpesa_receipt : "",
-    };
-  }
-  if (status === "failed" || status === "mismatch") {
-    return {
-      status: "failed",
-      reason:
-        typeof row.failure_reason === "string" && row.failure_reason.length > 0
-          ? row.failure_reason
-          : "Payment was not completed.",
-    };
+  const mapped = mapStatusRow(row);
+  if (mapped.status !== "pending") {
+    return mapped;
   }
 
-  // Fallback: if the success webhook was missed, ask ZetuPay directly. Failed
-  // or cancelled prompts never send a webhook, so polling is also how the
-  // modal learns about them.
-  const paymentKey =
+  const checkoutRequestId =
     typeof row.checkout_request_id === "string"
       ? row.checkout_request_id
       : "";
-  if (status === "pending" && paymentKey) {
-    try {
-      const payment = await getZetuPayPayment(paymentKey);
-      if (payment) {
-        if (payment.status === "SUCCESS") {
-          const receipt = payment.receiptNumber;
-          const amount =
-            payment.amount ?? Number(row.amount);
-          if (receipt && Number.isFinite(amount)) {
-            const service = createServiceClient();
-            const { data: outcome, error: rpcError } = await service.rpc(
-              "finalize_deposit",
-              {
-                p_checkout_request_id: paymentKey,
-                p_receipt: receipt,
-                p_amount: amount,
-              },
-            );
-            if (rpcError) throw new Error(rpcError.message);
-            if (outcome === "completed" || outcome === "already_completed") {
-              return { status: "completed", receipt };
-            }
-            if (outcome === "mismatch") {
-              return {
-                status: "failed",
-                reason: "Amount mismatch. Contact support.",
-              };
-            }
-          } else {
-            const service = createServiceClient();
-            await service
-              .from("deposit_intents")
-              .update({
-                status: "mismatch",
-                failure_reason: "Payment confirmation was incomplete",
-              })
-              .eq("invoice_id", invoiceId);
-            return {
-              status: "failed",
-              reason: "Payment confirmation was incomplete. Contact support.",
-            };
-          }
-        } else if (
-          ["FAILED", "CANCELLED", "EXPIRED"].includes(payment.status)
-        ) {
-          const reason = zetuPayFailureReason(payment);
-          const service = createServiceClient();
-          await service
-            .from("deposit_intents")
-            .update({
-              status: "failed",
-              failure_reason: reason.slice(0, 500),
-            })
-            .eq("invoice_id", invoiceId)
-            .eq("status", "pending");
-          return { status: "failed", reason };
-        }
+  if (!checkoutRequestId) {
+    return mapped;
+  }
+
+  const now = Date.now();
+  const createdAt =
+    typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
+  const lastAttempt = lastReconcileAttempt.get(checkoutRequestId) ?? 0;
+  const eligible =
+    Number.isFinite(createdAt) &&
+    now - createdAt >= RECONCILE_FALLBACK_AFTER_MS &&
+    now - lastAttempt >= RECONCILE_FALLBACK_INTERVAL_MS;
+  if (!eligible) {
+    return mapped;
+  }
+
+  lastReconcileAttempt.set(checkoutRequestId, now);
+  if (lastReconcileAttempt.size > 500) {
+    for (const [key, timestamp] of lastReconcileAttempt) {
+      if (now - timestamp > 30 * 60 * 1000) {
+        lastReconcileAttempt.delete(key);
       }
-    } catch (error) {
-      // Keep pending on transient lookup errors; webhook/poll may still land.
-      console.warn(
-        `[zetupay] status lookup failed for ${invoiceId}: ${
-          error instanceof Error ? error.message : "unknown error"
-        }`,
-      );
     }
   }
 
-  return { status: "pending" };
+  try {
+    const paymentService = getPaymentService();
+    await paymentService.reconcileByCheckoutRequestId(checkoutRequestId, {
+      requestId: invoiceId,
+    });
+  } catch (error) {
+    logEvent("warn", "deposit.reconcile_fallback_failed", {
+      invoiceId,
+      checkoutRequestId,
+      code: error instanceof PaymentError ? error.code : "UNKNOWN",
+      message: error instanceof Error ? error.message : "unknown error",
+    });
+    return mapped;
+  }
+
+  const { data: refreshed, error: refreshError } = await supabase
+    .from("deposit_intents")
+    .select(selectColumns)
+    .eq("invoice_id", invoiceId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (refreshError || !isRecord(refreshed)) {
+    return mapped;
+  }
+  return mapStatusRow(refreshed);
 }

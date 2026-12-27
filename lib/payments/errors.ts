@@ -1,0 +1,87 @@
+export type PaymentErrorCode =
+  | "VALIDATION_ERROR"
+  | "CONFIGURATION_ERROR"
+  | "IDEMPOTENCY_CONFLICT"
+  | "DARAJA_ERROR"
+  | "NOT_FOUND"
+  | "PAYMENT_NOT_READY"
+  | "RATE_LIMITED"
+  | "UNAUTHORIZED"
+  | "INTERNAL_ERROR";
+
+export class PaymentError extends Error {
+  readonly code: PaymentErrorCode;
+  readonly httpStatus: number;
+  readonly details?: Record<string, unknown>;
+  readonly retryable: boolean;
+
+  constructor(
+    code: PaymentErrorCode,
+    httpStatus: number,
+    message: string,
+    options?: { details?: Record<string, unknown>; retryable?: boolean },
+  ) {
+    super(message);
+    this.name = "PaymentError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+    this.details = options?.details;
+    this.retryable = options?.retryable ?? false;
+  }
+}
+
+export class PaymentConfigurationError extends PaymentError {
+  readonly variable: string;
+
+  constructor(variable: string, message?: string) {
+    super(
+      "CONFIGURATION_ERROR",
+      503,
+      message ?? `Payment service is not configured: set ${variable}.`,
+    );
+    this.name = "PaymentConfigurationError";
+    this.variable = variable;
+  }
+}
+
+export type DarajaApiErrorOptions = {
+  httpStatus?: number;
+  providerStatus?: number;
+  errorCode?: string;
+  errorMessage?: string;
+  retryable?: boolean;
+  ambiguous?: boolean;
+  details?: Record<string, unknown>;
+};
+
+export class DarajaApiError extends PaymentError {
+  readonly providerStatus: number | null;
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly ambiguous: boolean;
+
+  constructor(message: string, options: DarajaApiErrorOptions = {}) {
+    super("DARAJA_ERROR", options.httpStatus ?? 502, message, {
+      retryable: options.retryable ?? false,
+      details: {
+        ...(options.errorCode ? { providerCode: options.errorCode } : {}),
+        ...(options.ambiguous ? { ambiguous: true } : {}),
+        ...(options.details ?? {}),
+      },
+    });
+    this.name = "DarajaApiError";
+    this.providerStatus = options.providerStatus ?? null;
+    this.errorCode = options.errorCode ?? null;
+    this.errorMessage = options.errorMessage ?? null;
+    this.ambiguous = options.ambiguous ?? false;
+  }
+}
+
+export function validationError(
+  message: string,
+  field?: string,
+): PaymentError {
+  return new PaymentError("VALIDATION_ERROR", 400, message, {
+    details: field ? { field } : undefined,
+  });
+}

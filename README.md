@@ -30,6 +30,8 @@ Without Supabase credentials the marketing site and auth screens still render, b
 | `npm run build` | Production build |
 | `npm run start` | Serve the production build |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Run the Vitest suite (`tests/payments/**`) |
+| `npm run payments:reconciler` | Run the Daraja reconciliation job (`scripts/payments-reconciler.mjs`; add `-- --once` for one sweep) |
 
 ---
 
@@ -76,7 +78,7 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
 | Quick Trade | **Real execution** — live orders call `open_live_position`; margin is checked server-side, the fill price comes from the latest stored quote, and live order placement requires approved KYC. Practice orders fill locally. |
 | Close position | **Real** — live closes call `close_live_position`, which settles P&L and credits the balance in one transaction. |
-| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push when `ZETUPAY_SECRET_KEY` is configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
+| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push through Safaricom Daraja when the `DARAJA_*` variables are configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
 | Google / Apple sign-in | **UI only** — buttons show a "coming soon" toast; OAuth flows are out of scope |
 | Markets, Wallet, History, Settings pages | **Implemented** — live quotes, funding, closed-trade log, profile/theme/notification preferences |
 | Contact form | **Real validation** — server action; delivers to `support.xelonmarkets@xelonmarkets.tech` through Resend when `RESEND_API_KEY` is set |
@@ -97,7 +99,7 @@ All market, execution, and account access goes through typed adapters in `lib/se
 
 | Mode | Quotes | Account state | Execution | Payments |
 | --- | --- | --- | --- | --- |
-| `live` (production) | `market_quotes` table, streamed by `scripts/trading-worker.mjs`; falls back to the practice stream in the browser only if the table is stale | Supabase `profiles.balance`, `positions`, `trade_history`, `pending_orders` for `auth.uid()` | Server-side RPCs: market and pending orders, TP/SL, stop-out at 50% margin level | Manual till deposits and ZetuPay M-Pesa STK Push (when configured); withdrawals after admin approval |
+| `live` (production) | `market_quotes` table, streamed by `scripts/trading-worker.mjs`; falls back to the practice stream in the browser only if the table is stale | Supabase `profiles.balance`, `positions`, `trade_history`, `pending_orders` for `auth.uid()` | Server-side RPCs: market and pending orders, TP/SL, stop-out at 50% margin level | Manual till deposits and Daraja M-Pesa STK Push (when configured); withdrawals after admin approval |
 | `demo` (Practice) | Random walk in `lib/services/demo/market-data.ts` | `localStorage` under `xelon.*` | Simulated fills | Simulated |
 
 Set `NEXT_PUBLIC_DATA_MODE=live` in `.env.local` for production. Run `supabase/live-trading.sql` and start the worker first — without fresh quotes the app returns “Market data is unavailable right now.”
@@ -148,35 +150,205 @@ The worker reads `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from
 
 ---
 
-## M-Pesa deposits (ZetuPay STK Push)
+## M-Pesa payments (Safaricom Daraja STK Push)
 
-Live mode supports real M-Pesa STK Push deposits through **ZetuPay** (a Kenyan M-Pesa gateway). ZetuPay handles the Safaricom STK prompt; this app creates a pending deposit, asks ZetuPay to push the prompt, then credits the wallet when ZetuPay confirms payment (webhook + status polling fallback). Demo mode is untouched.
+Live mode supports M-Pesa STK Push through **Safaricom Daraja** directly (no third-party gateway). The app creates a PENDING payment, asks Daraja to prompt the customer's phone, then credits the USD wallet when Safaricom confirms payment by callback — with a direct STK Query reconciliation fallback for missed callbacks. Practice mode is untouched.
 
 ### Flow
 
 1. The deposit modal (live mode, Deposit tab) defaults to **Instant STK Push** and collects a Kenyan phone number and an amount in KES (minimum **$5** / KES 645 at the default 129 rate, rounded up so it never credits less than $5). **Manual Till Deposit** remains available as the alternative.
-2. [`initiateDeposit`](app/actions/mpesa.ts) validates the phone/amount, rate-limits, inserts a pending row into `deposit_intents`, and calls ZetuPay `POST /api/v1/payment/stk-push` with `{ amount, phoneNumber, reference }` (our invoice id, also sent as the `Idempotency-Key` header) and `identifier` = user id. The API authenticates with `Authorization: Bearer <ZETUPAY_SECRET_KEY>` against `https://pay.zetupay.co.ke`, and returns a `paymentKey` which is stored in `deposit_intents.checkout_request_id`.
-3. ZetuPay POSTs successful payments to `/api/mpesa/callback` ([`app/api/mpesa/callback/route.ts`](app/api/mpesa/callback/route.ts)), configured once in the ZetuPay dashboard under **Developers → Transaction Callback Endpoints**. The route verifies the `x-zetupay-signature` header (`t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">` keyed with the wallet's live Secret Key; timestamps older than 5 minutes or invalid signatures get `401`), ignores subscription events and non-success statuses, matches `reference` to `deposit_intents.invoice_id`, and calls `finalize_deposit` — a security-definer function that marks the intent completed and credits `profiles.balance` in one transaction.
-4. While waiting, the modal polls `checkDepositStatus` every 2 seconds (up to 60s). The status action also does a safe fallback lookup via ZetuPay `GET /api/v1/payment/stk-push/{paymentKey}` and finalizes if the webhook was missed. Failed, cancelled or expired prompts never send a webhook, so polling is how the modal shows the M-Pesa failure reason (e.g. cancelled prompt, insufficient balance, wrong PIN).
+2. [`initiateDeposit`](app/actions/mpesa.ts) validates the phone/amount, rate-limits, inserts a pending row into `deposit_intents`, then calls the shared [`PaymentService`](lib/payments/service.ts) directly. The service:
+   - normalizes the phone to `2547XXXXXXXX` / `2541XXXXXXXX`;
+   - enforces amount, field length, and required `idempotencyKey` rules;
+   - inserts a `PENDING` row into `payments`;
+   - reserves the idempotency key in `idempotency_keys` (same key + same payload replays the existing payment; same key + different payload returns `409 IDEMPOTENCY_CONFLICT`);
+   - caches the Daraja OAuth token and refreshes it before expiry;
+   - sends `POST /mpesa/stkpush/v1/processrequest` with `BusinessShortCode`, `Password` (`Base64(shortcode + passkey + timestamp)`), `Timestamp`, `TransactionType`, `Amount`, `PartyA`, `PartyB`, `PhoneNumber`, `CallBackURL`, `AccountReference`, and `TransactionDesc`;
+   - stores `merchant_request_id` and `checkout_request_id` on the payment. The CheckoutRequestID is also saved on the matching `deposit_intents` row (`deposit_intents.checkout_request_id`).
+3. Safaricom POSTs the result to **`https://YOUR_DOMAIN/api/callbacks/mpesa`** ([`app/api/callbacks/mpesa/route.ts`](app/api/callbacks/mpesa/route.ts)). The callback route:
+   - validates the standard `Body.stkCallback` shape and responds `200` quickly;
+   - validates the CheckoutRequestID, and where available the MerchantRequestID, amount, and account reference;
+   - stores every raw callback in `callback_events` (including unknown CheckoutRequestIDs);
+   - maps `ResultCode` `0` → `SUCCESS`, `1032` → `CANCELLED`, anything else → `FAILED`, storing `result_code`, `result_desc`, and `mpesa_receipt`;
+   - calls `finalize_deposit` (security-definer, idempotent) to mark the intent `completed` and credit `profiles.balance` once. Duplicate callbacks are recorded but never double-credit.
+4. While the modal waits, `checkDepositStatus` is polled every 2 seconds (up to 60s). After 15 seconds it throttles a safe fallback STK Query for that payment and re-reads the intent. The background reconciler (`scripts/payments-reconciler.mjs`) independently sweeps PENDING payments older than `CALLBACK_TIMEOUT_SECONDS` and queries Daraja directly.
 
-### Where to put your ZetuPay keys
+### Database migration
 
-| Variable | Where to get it |
+Run [`supabase/payments.sql`](supabase/payments.sql) after `supabase/schema.sql` (and after the other migrations on an existing database). It creates:
+
+- `public.payments` — id, user_id, merchant_request_id, checkout_request_id (unique), phone, amount (1–250000), account_ref, description, status (`PENDING`/`SUCCESS`/`FAILED`/`CANCELLED`), result_code, result_desc, mpesa_receipt, raw_callback, created_at, updated_at;
+- `public.idempotency_keys` — key (primary key), request_hash, payment_id, created_at;
+- `public.callback_events` — id, payment_id, checkout_request_id, payload, received_at, processed_at.
+
+RLS is enabled on all three tables with no browser policies; only the server-side service role has read/write grants.
+
+### Environment variables
+
+Copy [`.env.example`](.env.example) (or update `.env.local.example`) and fill in real values locally in `.env.local` (gitignored). Never commit credentials, passkeys, consumer secrets, or API keys, and never prefix server-only values with `NEXT_PUBLIC_`.
+
+| Variable | Purpose |
 | --- | --- |
-| `ZETUPAY_SECRET_KEY` | ZetuPay dashboard -> your wallet Secret Key (`sk_live_...` or `sk_test_...`, server-only). Sent as `Authorization: Bearer`. Test keys still send real M-Pesa prompts; responses are only labelled `environment: "test"`. |
-| `ZETUPAY_WEBHOOK_SECRET` | Optional. ZetuPay signs payment webhooks with the wallet's **live** Secret Key even when requests use a test key, so set this to the live key only while `ZETUPAY_SECRET_KEY` holds a test key. |
-| `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` locally, your HTTPS URL when deployed |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase -> Project Settings -> API -> `service_role` (server-only) |
-| `NEXT_PUBLIC_USD_KES_RATE` | Fixed USD->KES rate for crediting deposits and dual display (default `129`) |
-| `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Your buy-goods Till number, shown in the Manual Till Deposit form |
+| `DARAJA_ENV` | `sandbox` or `production` (required) |
+| `DARAJA_CONSUMER_KEY` | Daraja app consumer key (required, server-only) |
+| `DARAJA_CONSUMER_SECRET` | Daraja app consumer secret (required, server-only) |
+| `DARAJA_SHORTCODE` | Buy Goods till / Paybill shortcode (required) |
+| `DARAJA_PASSKEY` | Lipa na M-Pesa Online passkey (required, server-only) |
+| `DARAJA_CALLBACK_URL` | Public HTTPS callback URL, e.g. `https://xelonmarkets.tech/api/callbacks/mpesa` (required) |
+| `DARAJA_BASE_URL` | Optional override; defaults to `https://sandbox.safaricom.co.ke` or `https://api.safaricom.co.ke` and must be HTTPS |
+| `DARAJA_TRANSACTION_TYPE` | Optional `CustomerBuyGoodsOnline` (default, matches the Buy Goods till) or `CustomerPayBillOnline` |
+| `DARAJA_CALLBACK_SECRET` | Optional extra protection: appended as `?token=...` to the callback URL sent to Daraja and required on incoming callbacks |
+| `CALLBACK_TIMEOUT_SECONDS` | PENDING age after which reconciliation queries Daraja (default `60`) |
+| `PAYMENTS_API_KEY` | Shared secret for server-to-server payment API calls and the reconciler (`Authorization: Bearer <key>` or `x-api-key`) |
+| `PAYMENT_RECONCILE_INTERVAL_MS` | Reconciler interval (default `15000`) |
+| `PAYMENTS_APP_URL` | Optional base URL for the reconciler (default `http://127.0.0.1:${PORT}`) |
+| `PORT` | App port used by the reconciler default URL (default `3000`) |
+| `DATABASE_URL` | Optional direct Postgres URL for migration/backup tooling; the app itself uses the Supabase REST API |
+| `SUPABASE_SERVICE_ROLE_KEY` | Required for `payments`, `deposit_intents`, `callback_events`, and wallet crediting |
+| `NEXT_PUBLIC_USD_KES_RATE` | Fixed USD→KES rate for crediting deposits and dual display (default `129`) |
+| `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Till number shown in the Manual Till Deposit form |
 
-**Webhook setup:** in the ZetuPay dashboard **Developers** page, add `https://YOUR_DOMAIN/api/mpesa/callback` under **Transaction Callback Endpoints**. There is no per-request callback URL field. ZetuPay cannot reach localhost — use a public tunnel (e.g. ngrok) for local testing.
+### Payment API
 
-**Notes:** customers pay in KES; the wallet balance is USD. Each deposit stores the KES amount and credits `KES / NEXT_PUBLIC_USD_KES_RATE` (rounded to cents) to `profiles.balance`. The legacy Daraja `MPESA_*` env vars and `lib/mpesa/client.ts` are kept only as reference; the active STK flow lives in [`lib/zetupay/client.ts`](lib/zetupay/client.ts), [`app/actions/mpesa.ts`](app/actions/mpesa.ts) and [`app/api/mpesa/callback/route.ts`](app/api/mpesa/callback/route.ts).
+| Endpoint | Auth | Purpose |
+| --- | --- | --- |
+| `POST /api/payments/stk-push` | Supabase session or `PAYMENTS_API_KEY` | Start an STK Push (`{ phone, amount, accountRef, description, idempotencyKey }`). Rate limited to 5 requests/minute per caller. Returns `201` for a new payment or `200` with `Idempotent-Replayed: true` for a replay. |
+| `GET /api/payments/:id` | Supabase session (owner) or `PAYMENTS_API_KEY` | Payment status, amount, phone, accountRef, M-Pesa receipt (when successful), result code/description, and timestamps. Never returns raw callback payloads or secrets. |
+| `POST /api/payments/:id/reconcile` | Supabase session (owner) or `PAYMENTS_API_KEY` | Query Daraja STK Query for this payment and apply any missed terminal result. Rate limited to 10/minute. |
+| `POST /api/payments/reconcile-pending` | `PAYMENTS_API_KEY` only | Sweep PENDING payments older than `CALLBACK_TIMEOUT_SECONDS` and reconcile each. Called by the background job. |
+| `POST /api/callbacks/mpesa` | Public (optional `?token=` when `DARAJA_CALLBACK_SECRET` is set) | Safaricom STK callback receiver. |
+| `GET /health` | Public | Returns `200` when config and database are reachable, `503` degraded otherwise. |
+
+Internal deposit flows use `PaymentService` directly from [`app/actions/mpesa.ts`](app/actions/mpesa.ts); the HTTP endpoints are available for server-to-server integrations and manual testing.
+
+### Curl examples
+
+Set `BASE_URL` to your origin (for example `http://localhost:3000` or `https://xelonmarkets.tech`) and `PAYMENTS_API_KEY` in your shell. Never paste real keys into logs or commits.
+
+```bash
+# Health
+curl -s "$BASE_URL/health"
+
+# Start an STK Push (use a small integer amount in sandbox, e.g. 1-10 KES)
+curl -s -X POST "$BASE_URL/api/payments/stk-push" \
+  -H "Authorization: Bearer $PAYMENTS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "phone": "254708374149",
+    "amount": 10,
+    "accountRef": "TEST-001",
+    "description": "Xelon deposit",
+    "idempotencyKey": "test-001"
+  }'
+
+# Repeat the exact request with the same idempotencyKey -> 200, Idempotent-Replayed: true
+# Change the amount but keep the same key -> 409 IDEMPOTENCY_CONFLICT
+
+# Read a payment
+curl -s "$BASE_URL/api/payments/<payment-id>" \
+  -H "Authorization: Bearer $PAYMENTS_API_KEY"
+
+# Reconcile one payment manually
+curl -s -X POST "$BASE_URL/api/payments/<payment-id>/reconcile" \
+  -H "Authorization: Bearer $PAYMENTS_API_KEY"
+
+# Sweep pending payments (same call the background job makes)
+curl -s -X POST "$BASE_URL/api/payments/reconcile-pending" \
+  -H "Authorization: Bearer $PAYMENTS_API_KEY"
+```
+
+### Callback JSON samples
+
+Successful STK callback (`ResultCode: 0`) — Safaricom sends the fields below; `Balance` may be omitted on some payloads:
+
+```json
+{
+  "Body": {
+    "stkCallback": {
+      "MerchantRequestID": "29115-34620561-1",
+      "CheckoutRequestID": "ws_CO_191220261234567890",
+      "ResultCode": 0,
+      "ResultDesc": "The process has been successfully completed.",
+      "CallbackMetadata": {
+        "Item": [
+          { "Name": "Amount", "Value": 10 },
+          { "Name": "MpesaReceiptNumber", "Value": "QGH7TEST01" },
+          { "Name": "Balance", "Value": "0.00" },
+          { "Name": "TransactionDate", "Value": 20261227123045 },
+          { "Name": "PhoneNumber", "Value": 254708374149 }
+        ]
+      }
+    }
+  }
+}
+```
+
+Failed or cancelled STK callback:
+
+```json
+{
+  "Body": {
+    "stkCallback": {
+      "MerchantRequestID": "29115-34620561-2",
+      "CheckoutRequestID": "ws_CO_191220261234567891",
+      "ResultCode": 1032,
+      "ResultDesc": "The user cancelled the request by pressing cancel button"
+    }
+  }
+}
+```
+
+`ResultCode` `1032` is stored as `CANCELLED`; other non-zero codes (for example `1` insufficient balance, `2001` wrong PIN) are stored as `FAILED` with `ResultDesc` preserved. Simulate either sample locally against `/api/callbacks/mpesa` (declare `Content-Type: application/json`); an unknown CheckoutRequestID is recorded in `callback_events` and acknowledged with `200`.
+
+### Sandbox testing
+
+1. Create a Daraja sandbox app at <https://developer.safaricom.co.ke>, enable **Lipa na M-Pesa Online (STK Push)**, and copy the sandbox consumer key, consumer secret, passkey, and shortcode into `.env.local`. Set `DARAJA_ENV=sandbox` and `DARAJA_CALLBACK_URL=https://<public-tunnel>/api/callbacks/mpesa`.
+2. Safaricom cannot reach localhost. Start the app (`npm run dev`), expose it with a public HTTPS tunnel (for example `ngrok http 3000` or `cloudflared tunnel --url http://localhost:3000`), and put the tunnel URL in `DARAJA_CALLBACK_URL`. Restart the dev server after editing `.env.local`.
+3. Run the migration and start the app with `SUPABASE_SERVICE_ROLE_KEY` and `PAYMENTS_API_KEY` set. Check `GET /health` returns `{"status":"ok", ...}`.
+4. Send a small sandbox STK Push (manual test: use Safaricom's sandbox test MSISDN `254708374149` and a small amount such as **KES 1–10** via the curl example above or the live deposit modal). Confirm the response includes `id`, `status: "PENDING"`, `checkoutRequestId`, and `merchantRequestId`.
+5. Complete/cancel the prompt on the test phone (or wait for the sandbox callback). Check `GET /api/payments/<id>` shows `SUCCESS` with `mpesaReceiptNumber`, or `FAILED`/`CANCELLED` with `resultCode` and `resultDescription`.
+6. Test idempotency by repeating the same `idempotencyKey` (expect `200` and `Idempotent-Replayed: true`) and by changing the amount with the same key (expect `409`). Post the same callback JSON twice and confirm the payment is only fulfilled once (`profiles.balance`/wallet credit changes once).
+7. Test missed callbacks by stopping callback delivery (or posting no callback), waiting past `CALLBACK_TIMEOUT_SECONDS`, then calling `POST /api/payments/<id>/reconcile` or `POST /api/payments/reconcile-pending` and confirming the payment reaches its Daraja state.
+8. Run the automated suite: `npm test` (mocked Daraja HTTP, callbacks, idempotency, reconciliation, validation). `npx tsc --noEmit` checks types.
+
+### Background reconciliation job
+
+Run the job on the same host as the app (VPS/PM2), since it calls the local endpoint with `PAYMENTS_API_KEY`:
+
+```bash
+node scripts/payments-reconciler.mjs --once   # single sweep
+node scripts/payments-reconciler.mjs          # continuous (default every 15s)
+pm2 start scripts/payments-reconciler.mjs --name xelon-reconciler --update-env
+pm2 save
+```
+
+The job logs structured JSON summaries (`checked`, `updated`, `pending`, `skipped`, `errors`, `timeoutSeconds`) and never logs the API key. Vercel cannot run this long-lived job; run it on the VPS or call `/api/payments/reconcile-pending` from an external cron with the API key.
+
+### Switching to production
+
+1. In the Daraja portal, create/activate the production app, generate the production passkey for the live till, and copy the production consumer key/secret, shortcode (`DARAJA_SHORTCODE`), and passkey (`DARAJA_PASSKEY`).
+2. Set `DARAJA_ENV=production`, `DARAJA_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/mpesa` (HTTPS required), and all production Daraja values in the server's `.env.local`. Keep `DARAJA_TRANSACTION_TYPE=CustomerBuyGoodsOnline` for the Buy Goods till (use `CustomerPayBillOnline` only if collecting through a Paybill).
+3. Confirm the callback URL is reachable from the public internet and nginx proxies `/api/callbacks/mpesa` to the app; do not enable any basic-auth/WAF challenge on that path.
+4. Run `npm install`, `npm run build`, and restart PM2 (`pm2 restart xelon --update-env`, plus `xelon-reconciler`). Check `GET https://xelonmarkets.tech/health`.
+5. Make a small real deposit (for example KES 10), confirm the callback arrives, the payment becomes `SUCCESS` with a receipt, and `deposit_intents` reaches `completed` with the USD credit applied once.
+
+### Assumptions and limitations
+
+- **Daraja field limits:** `payments.account_ref` and `description` store the full values, but Daraja's `AccountReference` (12 chars) and `TransactionDesc` (13 chars) are truncated at the API boundary. `deposit_intents.invoice_id` is longer than 12 chars; the callback/reconcile links intents by CheckoutRequestID first and falls back to the full `account_ref` (`invoice_id`) when the CheckoutRequestID write to the intent was missed.
+- **STK Query receipt:** Daraja's STK Push Query does not reliably return the M-Pesa receipt number. A payment reconciled to `SUCCESS` may initially have `mpesaReceiptNumber: null`; if a late callback arrives with the receipt, it is stored without crediting the deposit again. The deposit intent is credited once with the empty/available receipt.
+- **No blind STK Push retries:** transient OAuth and STK Query failures are retried with backoff (3 attempts), and a 401 refreshes the token once, but STK Push is never automatically retried after a network error/5xx because the prompt may already have been sent. Ambiguous failures are marked `FAILED`/returned as `DARAJA_ERROR` with `ambiguous: true`; use the same idempotency key to inspect the payment or reconcile it.
+- **Callback validation:** Safaricom does not sign STK callbacks. Protections are the unguessable CheckoutRequestID lookup, optional `DARAJA_CALLBACK_SECRET` token in the callback URL, MerchantRequestID match, exact amount match against the stored payment (and `finalize_deposit`'s ±1 KES tolerance), and idempotent status transitions. Keep the callback path free of extra auth layers that would block Safaricom.
+- **Amount/account matching:** callback success requires the callback amount to equal the stored payment amount and a receipt number; mismatches mark the payment and intent failed and never credit.
+- **In-memory state:** OAuth token caching and rate limiting are per Node process. Multiple app instances would have separate token caches/limits; move rate limiting to Redis/Postgres before horizontally scaling. The reconciler endpoint sweeps at most 50 stale payments per run.
+- **Auth model:** `POST /api/payments/stk-push`, `GET /api/payments/:id`, and `POST /api/payments/:id/reconcile` accept either a signed-in Supabase browser session (ownership enforced) or `PAYMENTS_API_KEY`; `/api/payments/reconcile-pending` requires the API key. Missing `DARAJA_*` / Supabase service config returns `503 CONFIGURATION_ERROR` and the deposit modal shows “M-Pesa STK Push is not configured yet.”
+- **Deposit intent lifecycle:** generic API payments created via `/api/payments/stk-push` do not necessarily have a `deposit_intents` row; they still transition to `SUCCESS` but no wallet credit is attempted. The website deposit flow always creates the intent first.
+- **`DATABASE_URL`:** listed for completeness/migration tooling; runtime code uses the Supabase REST API with `SUPABASE_SERVICE_ROLE_KEY`.
+- **Timeout:** `CALLBACK_TIMEOUT_SECONDS` controls when the reconciler considers a PENDING payment stale; the deposit modal's browser wait remains 60 seconds so slow confirmations can still complete via reconciliation without keeping the modal open.
+- No Paystack or gateway SDK is used; all Daraja calls are direct HTTPS requests with credentials from environment variables only.
 
 ### Manual till deposits (admin approval)
 
-The live deposit modal has two modes: **Instant STK Push** (ZetuPay, active when `ZETUPAY_SECRET_KEY` is set) and **Manual Till Deposit**:
+The live deposit modal has two modes: **Instant STK Push** (Daraja, active when `DARAJA_*` variables are set) and **Manual Till Deposit**:
 
 1. The customer sends money to the till (`NEXT_PUBLIC_MPESA_TILL_NUMBER`, account name “Malihub Enterprises”), then submits the amount and the M-Pesa receipt code in the deposit modal.
 2. [`submitManualDeposit`](app/actions/manual-deposit.ts) normalizes the code (uppercase, spaces removed), requires 8–12 letters/digits, and inserts a `pending` row in `manual_deposits`. The receipt column is unique, so a code can only be used once — duplicates get “This receipt code has already been used.”
@@ -228,10 +400,10 @@ The app and the price worker run on the same VPS. The app listens on `127.0.0.1:
 1. **DNS** — at your registrar, point the apex `A` record to the VPS IP (`191.215.47.158`) and create a `www` `CNAME` (or `A`) for the same host. Wait for propagation before requesting the certificate.
 2. **SSL** — `sudo certbot --nginx -d xelonmarkets.tech -d www.xelonmarkets.tech --redirect`.
 3. **nginx** — set `server_name xelonmarkets.tech www.xelonmarkets.tech;` and proxy `/` to `http://127.0.0.1:3000` with `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. Add `client_max_body_size 24m;` so three KYC photos (up to 8 MB each) can be uploaded. Reload with `sudo nginx -t && sudo systemctl reload nginx`.
-4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too), and `ZETUPAY_SECRET_KEY` (plus `ZETUPAY_WEBHOOK_SECRET` only while using a test key). Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon-app --update-env`.
+4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too), the `DARAJA_*` variables (`DARAJA_ENV=production`, consumer key/secret, shortcode, passkey, `DARAJA_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/mpesa`, optional transaction type/base URL/callback secret), `CALLBACK_TIMEOUT_SECONDS`, and `PAYMENTS_API_KEY`. Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon xelon-worker xelon-reconciler --update-env` (or the matching PM2 app names). Run `supabase/payments.sql` once against the database.
 5. **Supabase Auth** — set Site URL to `https://xelonmarkets.tech` and add `https://xelonmarkets.tech/auth/callback` to Redirect URLs.
 6. **Email** — verify `xelonmarkets.tech` in Resend, then set `CONTACT_FROM_EMAIL="Xelon Market <support.xelonmarkets@xelonmarkets.tech>"` and keep `CONTACT_TO_EMAIL=support.xelonmarkets@xelonmarkets.tech`. Add the Resend DNS records (SPF/DKIM) at the same registrar.
-7. **Processes** — `pm2 start npm --name xelon-app -- start` for the web app and `pm2 start scripts/trading-worker.mjs --name xelon-worker --update-env` for quotes and order processing; `pm2 save`.
+7. **Processes** — `pm2 start npm --name xelon-app -- start` for the web app, `pm2 start scripts/trading-worker.mjs --name xelon-worker --update-env` for quotes and order processing, and `pm2 start scripts/payments-reconciler.mjs --name xelon-reconciler --update-env` for missed-callback reconciliation; `pm2 save`.
 
 ### Deploying to Vercel
 
@@ -243,40 +415,32 @@ Add these under Vercel → Project → Settings → Environment Variables (Produ
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Publishable / anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only secret key (never `NEXT_PUBLIC_`) |
 | `NEXT_PUBLIC_DATA_MODE` | `live` (or `demo`) |
-| `ZETUPAY_SECRET_KEY` | Wallet Secret Key sent as `Authorization: Bearer` (`sk_live_...`); add `ZETUPAY_WEBHOOK_SECRET` only if this is a test key |
+| `DARAJA_ENV`, `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_SHORTCODE`, `DARAJA_PASSKEY` | Safaricom Daraja production credentials (server-only; sandbox values will not work in production) |
+| `DARAJA_CALLBACK_URL` | `https://your-domain/api/callbacks/mpesa` (public HTTPS; required) |
+| `DARAJA_BASE_URL`, `DARAJA_TRANSACTION_TYPE`, `DARAJA_CALLBACK_SECRET` | Optional overrides (`CustomerBuyGoodsOnline` default; callback token) |
+| `CALLBACK_TIMEOUT_SECONDS` | `60` (or your reconciliation threshold) |
+| `PAYMENTS_API_KEY` | Long random server-to-server key for payment endpoints and the reconciler |
 | `NEXT_PUBLIC_APP_URL` | `https://your-domain` |
 | `NEXT_PUBLIC_USD_KES_RATE` | `129` (or your rate) |
 | `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Your till number for manual deposits |
 | `RESEND_API_KEY`, `CONTACT_FROM_EMAIL`, `CONTACT_TO_EMAIL` | Contact form delivery |
 
-- `NEXT_PUBLIC_APP_URL` can be omitted on Vercel: the callback URL then derives from `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL`. Set it explicitly when you use a custom domain.
-- ZetuPay must be able to reach `/api/mpesa/callback` over public HTTPS. Disable Vercel **Deployment Protection** for the domain you test — protected deployments answer `401` and webhook deliveries fail.
+- `DARAJA_CALLBACK_URL` must be set explicitly to a public HTTPS URL that reaches the app. Disable Vercel **Deployment Protection** for the domain you test — protected deployments answer `401` and callback deliveries fail.
 - Add the deployed origin to Supabase → Authentication → URL Configuration (Site URL and Redirect URLs) so email links point at the right domain.
-- Redeploy after changing any `NEXT_PUBLIC_*` variable: those are inlined at build time.
+- On Vercel, schedule `POST /api/payments/reconcile-pending` with `Authorization: Bearer $PAYMENTS_API_KEY` from an external cron (for example every minute); long-running PM2 jobs cannot run there. On the VPS run `scripts/payments-reconciler.mjs` under PM2.
+- Redeploy after changing any `NEXT_PUBLIC_*` variable: those are inlined at build time. Changing `DARAJA_*` or `PAYMENTS_API_KEY` only needs a restart/redeploy of the app environment.
 
-### Testing ZetuPay
+### Rotating credentials
 
-- ZetuPay has no sandbox: both `sk_test_...` and `sk_live_...` keys send real M-Pesa prompts. Test keys only label API responses with `environment: "test"`.
-- The webhook URL is set once in the ZetuPay dashboard **Developers → Transaction Callback Endpoints**. ZetuPay cannot reach localhost, so start a tunnel (e.g. `ngrok http 3000`) and register its HTTPS URL plus `/api/mpesa/callback`, or test on the VPS domain.
-- Payment webhooks are signed with the wallet's **live** Secret Key even when API calls use a test key. If `ZETUPAY_SECRET_KEY` is `sk_test_...`, also set `ZETUPAY_WEBHOOK_SECRET` to the live key so signatures verify.
-- Watch the server logs: the callback logs `[zetupay] <reference> -> <outcome>` (`completed`, `already_completed`, `mismatch`) — never full phone numbers or credentials.
-
-### Switching to production
-
-1. Replace `ZETUPAY_SECRET_KEY` with the wallet's live key (`sk_live_...`) and remove `ZETUPAY_WEBHOOK_SECRET` if it was only used with a test key.
-2. Confirm `https://xelonmarkets.tech/api/mpesa/callback` is listed under **Developers → Transaction Callback Endpoints** in the ZetuPay dashboard and that the wallet has service tokens/plan active (HTTP `402` means no tokens/plan).
-3. Update `NEXT_PUBLIC_APP_URL` to the deployed HTTPS origin, restart PM2, and make a small real deposit to confirm the webhook lands and the intent reaches `completed`.
-
-### Rotating the webhook secret without downtime
-
-Payment webhooks are verified with the wallet's live Secret Key (`sk_live_...`). Rotate the key in the ZetuPay dashboard, update `ZETUPAY_SECRET_KEY` (or `ZETUPAY_WEBHOOK_SECRET`) on the server, and restart PM2 promptly. Webhooks signed with the old key fail verification with `401` during the window; ZetuPay retries deliveries for ~30s, 2m, 10m, 30m and 60m, and any pending intent can still be reconciled by the modal's status-polling fallback (`GET /api/v1/payment/stk-push/{paymentKey}`).
+Update the rotated value (Daraja consumer key/secret, passkey, shortcode, `DARAJA_CALLBACK_SECRET`, or `PAYMENTS_API_KEY`) in the server's `.env.local` and restart the app and reconciler promptly. In-flight PENDING payments remain safe: their callbacks are matched by CheckoutRequestID and any missed ones are reconciled with the new credentials. If `DARAJA_CALLBACK_SECRET` changes, Safaricom will deliver new callbacks with the new token, but any callback already queued with the old token will receive `401` and be recovered by reconciliation.
 
 ### Security notes
 
-- The callback is public. Protections: `x-zetupay-signature` HMAC-SHA256 over `<t>.<raw body>` with a 5-minute timestamp window (constant-time comparison; invalid returns `401`), the `deposit_intents` idempotency check, and `finalize_deposit`'s amount check.
-- `finalize_deposit` is `security definer` with `EXECUTE` revoked from `anon`/`authenticated` — only the service role (server) can credit balances.
-- Deposit attempts are rate limited to 3 per user per 10 minutes in memory; move this to Upstash Redis (or similar) before production.
-- No component imports `lib/mpesa/**` or `lib/zetupay/**`; only the server action and the callback route do.
+- Secrets and passkeys are read only from environment variables and never hardcoded; consumer secrets, passkeys, OAuth bearer tokens, and PINs are never logged. Phone numbers are masked in structured logs.
+- The callback is public because Safaricom does not sign STK callbacks. Protections: CheckoutRequestID lookup, optional `DARAJA_CALLBACK_SECRET` token, MerchantRequestID check, exact amount check, callback event logging, idempotent status transitions, and `finalize_deposit`'s amount check.
+- `finalize_deposit` is `security definer` with `EXECUTE` revoked from `anon`/`authenticated` — only the service role (server) can credit balances. The new `payments`, `idempotency_keys`, and `callback_events` tables have RLS enabled with no browser policies.
+- Payment API endpoints require a Supabase session or `PAYMENTS_API_KEY`; payment creation is rate limited to 5/minute per caller and reconcile to 10/minute. The website deposit action is limited to 3 attempts per user per 10 minutes in memory; move these limits to a shared store before running multiple app instances.
+- All Daraja/base/callback URLs require HTTPS. Request bodies are validated for type, integers, bounds, and control characters; error responses share a consistent `{ error: { code, message, details? }, requestId }` shape.
 
 ---
 
@@ -320,10 +484,16 @@ The UI ships with a persisted light and dark theme, implemented with [`next-them
 
 ```
 app/
+  api/callbacks/mpesa/route.ts  # public Safaricom Daraja STK callback receiver
+  api/payments/stk-push/route.ts          # POST start an STK Push
+  api/payments/[id]/route.ts              # GET payment status
+  api/payments/[id]/reconcile/route.ts    # POST reconcile one payment
+  api/payments/reconcile-pending/route.ts # POST sweep stale PENDING payments (API key)
   api/candles/route.ts          # serves worker-built candles from Postgres
   auth/callback/route.ts        # PKCE code + token_hash exchange
   auth/signout/route.ts         # POST sign-out, clears session cookies
   dashboard/                    # protected shell + overview/markets/wallet/history/settings
+  health/route.ts               # GET /health config + database check
   legal/                        # terms, privacy, contact (server action)
   login|signup|forgot-password|reset-password/
   layout.tsx                    # Geist fonts, Toaster, metadata
@@ -343,12 +513,18 @@ lib/
   auth/                         # error mapping + redirect sanitizing
   hooks/                        # useMarketData/useExecution/useAccount + news, calendar, storage, flash
   kyc/                          # shared limits/labels, image stats, browser scanner
+  payments/                     # Daraja STK Push service: config, client, validation, repository, callbacks
   services/                     # typed adapters: types.ts, index.ts, demo/, live/
   mock/                         # markets, account, OHLC
   trading/                      # types + pip/margin/P&L math
   supabase/                     # browser/server clients, env, middleware
 public/brand/                   # XM mark + Xelon Market hero banner
 public/vendor/                  # generated scanner assets (gitignored; built by scripts/prepare-kyc-assets.mjs)
+scripts/
+  trading-worker.mjs            # Deriv quotes + order processing
+  payments-reconciler.mjs       # background missed-callback reconciliation
+tests/
+  payments/                     # Vitest suites and in-memory repository/Daraja fakes
 supabase/
   schema.sql
   manual-deposits.sql
@@ -356,6 +532,7 @@ supabase/
   fund-flows.sql
   live-trading.sql
   kyc.sql
+  payments.sql
 proxy.ts
 ```
 

@@ -169,7 +169,7 @@ export type DepositFailureReason =
 
 /**
  * Result of starting a deposit. `invoiceId` is what the client polls with
- * `checkDepositStatus`; `checkoutRequestId` is ZetuPay's paymentKey.
+ * `checkDepositStatus`; `checkoutRequestId` is Daraja's CheckoutRequestID.
  */
 export type DepositResult =
   | { ok: true; invoiceId: string; checkoutRequestId: string }
