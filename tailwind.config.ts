@@ -84,7 +84,7 @@ const config: Config = {
       },
       fontFamily: {
         sans: ["var(--font-geist-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
-        mono: ['"Overpass Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
+        mono: ['"Overpass Mono"', '"GeistSans"', '"GeistSans Fallback"', "ui-sans-serif", "sans-serif"],
       },
       letterSpacing: {
         tightest: "-0.045em",

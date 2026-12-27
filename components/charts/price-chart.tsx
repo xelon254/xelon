@@ -269,6 +269,7 @@ export function PriceChart({
   const candlesRef = useRef(candles);
   const [chartVersion, setChartVersion] = useState(0);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [fontsReady, setFontsReady] = useState(false);
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
   const candlesReady = candles.length > 0;
@@ -314,8 +315,27 @@ export function PriceChart({
   candlesRef.current = candles;
 
   useEffect(() => {
+    let cancelled = false;
+    if (typeof document === "undefined" || !document.fonts) {
+      setFontsReady(true);
+      return;
+    }
+    document.fonts
+      .load('700 11px "Overpass Mono"')
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          setFontsReady(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const container = containerRef.current;
-    if (!container) {
+    if (!container || !fontsReady) {
       return;
     }
 
@@ -346,7 +366,7 @@ export function PriceChart({
         textColor: chrome.text,
         attributionLogo: false,
         fontFamily:
-          "'Overpass Mono', ui-monospace, SFMono-Regular, monospace",
+          "'Overpass Mono', 'GeistSans', 'GeistSans Fallback', ui-sans-serif, sans-serif",
         fontSize: 11,
         panes: {
           enableResize: true,
@@ -627,7 +647,7 @@ export function PriceChart({
       seriesRef.current = null;
       lastCandleRef.current = null;
     };
-  }, [precision, isLight, palette]);
+  }, [precision, isLight, palette, fontsReady]);
 
   const bidPrice = bid ?? livePrice;
   const askPrice = ask ?? livePrice;
