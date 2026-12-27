@@ -2,9 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import type { PendingOrderType, TradeSide } from "@/lib/trading/types";
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { isUuid } from "@/lib/utils";
 
 const PENDING_TYPES: PendingOrderType[] = [
   "buy_limit",
@@ -100,7 +98,7 @@ export async function setLiveProtection(
   stopLoss: number | null,
   takeProfit: number | null,
 ): Promise<SetProtectionResult> {
-  if (!UUID_PATTERN.test(positionId)) {
+  if (!isUuid(positionId)) {
     return { ok: false, reason: "SERVER_ERROR", message: "Position not found." };
   }
 
@@ -122,7 +120,7 @@ export type CloseLivePositionResult =
 export async function closeLivePosition(
   positionId: string,
 ): Promise<CloseLivePositionResult> {
-  if (!UUID_PATTERN.test(positionId)) {
+  if (!isUuid(positionId)) {
     return { ok: false, reason: "SERVER_ERROR", message: "Position not found." };
   }
 
@@ -199,7 +197,7 @@ export async function modifyLivePendingOrder(
     takeProfit?: number | null;
   },
 ): Promise<ModifyLivePendingResult> {
-  if (!UUID_PATTERN.test(orderId)) {
+  if (!isUuid(orderId)) {
     return { ok: false, reason: "SERVER_ERROR", message: "Pending order not found." };
   }
 
@@ -221,7 +219,7 @@ export type CancelLivePendingResult = { ok: true } | LiveTradeFailure;
 export async function cancelLivePendingOrder(
   orderId: string,
 ): Promise<CancelLivePendingResult> {
-  if (!UUID_PATTERN.test(orderId)) {
+  if (!isUuid(orderId)) {
     return { ok: false, reason: "SERVER_ERROR", message: "Pending order not found." };
   }
 

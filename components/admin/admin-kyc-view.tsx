@@ -46,7 +46,7 @@ import {
   type KycClientDocCheck,
   type KycDocKind,
 } from "@/lib/kyc/shared";
-import { cn } from "@/lib/utils";
+import { cn, formatDateTime } from "@/lib/utils";
 
 export type AdminKycRow = {
   id: string;
@@ -73,22 +73,10 @@ const rejectReasons = [
   OTHER_REASON,
 ];
 
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 const dobFormatter = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeZone: "UTC",
 });
-
-function formatWhen(value: string | null): string {
-  if (!value) {
-    return "—";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
-}
 
 function formatDob(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -355,7 +343,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                 {pending.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                      {formatWhen(row.createdAt)}
+                      {formatDateTime(row.createdAt)}
                     </TableCell>
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell>
@@ -412,7 +400,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                 {processed.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                      {formatWhen(row.createdAt)}
+                      {formatDateTime(row.createdAt)}
                     </TableCell>
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell>
@@ -430,7 +418,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                       {row.rejectReason ?? "—"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                      {formatWhen(row.reviewedAt)}
+                      {formatDateTime(row.reviewedAt)}
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end">
@@ -466,7 +454,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
             <DialogTitle>Review verification</DialogTitle>
             <DialogDescription>
               {reviewTarget
-                ? `${reviewTarget.email} · submitted ${formatWhen(reviewTarget.createdAt)}`
+                ? `${reviewTarget.email} · submitted ${formatDateTime(reviewTarget.createdAt)}`
                 : undefined}
             </DialogDescription>
           </DialogHeader>
@@ -618,7 +606,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                 <p className="rounded-lg border border-line bg-panel-soft px-3 py-2 text-[11px] text-muted-foreground">
                   This submission was {reviewTarget.status}
                   {reviewTarget.reviewedAt
-                    ? ` on ${formatWhen(reviewTarget.reviewedAt)}`
+                    ? ` on ${formatDateTime(reviewTarget.reviewedAt)}`
                     : ""}
                   {reviewTarget.rejectReason
                     ? ` · Reason: ${reviewTarget.rejectReason}`

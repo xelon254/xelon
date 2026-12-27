@@ -44,15 +44,6 @@ export type PaymentTerminalPatch = {
   updatedAt: string;
 };
 
-export type CallbackEventRecord = {
-  id: string;
-  paymentId: string | null;
-  checkoutRequestId: string;
-  payload: unknown;
-  receivedAt: string;
-  processedAt: string | null;
-};
-
 export type FinalizeDepositOutcome =
   | "completed"
   | "already_completed"

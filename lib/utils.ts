@@ -36,3 +36,50 @@ export function formatSignedPercent(value: number, fractionDigits = 2): string {
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+const dateFormatter = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+});
+
+function formatDateValue(
+  value: string | null | undefined,
+  formatter: Intl.DateTimeFormat,
+): string {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : formatter.format(date);
+}
+
+export function formatDateTime(value: string | null | undefined): string {
+  return formatDateValue(value, dateTimeFormatter);
+}
+
+export function formatDate(value: string | null | undefined): string {
+  return formatDateValue(value, dateFormatter);
+}
+
+const MPESA_RECEIPT_PATTERN = /^[A-Z0-9]{8,12}$/;
+
+export function normalizeMpesaReceipt(value: unknown): string {
+  return typeof value === "string"
+    ? value.replace(/\s+/g, "").toUpperCase()
+    : "";
+}
+
+export function isValidMpesaReceipt(value: string): boolean {
+  return MPESA_RECEIPT_PATTERN.test(value);
+}

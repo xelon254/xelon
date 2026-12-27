@@ -2,26 +2,22 @@
 
 import { revalidatePath } from "next/cache";
 
-import { formatKes, minKesDeposit, usdFromKes } from "@/lib/currency";
+import { MAX_DEPOSIT_KES, formatKes, minKesDeposit, usdFromKes } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
+import {
+  isUuid,
+  isValidMpesaReceipt,
+  normalizeMpesaReceipt,
+} from "@/lib/utils";
 
 export type DepositActionResult = { ok: true } | { ok: false; error: string };
-
-const MAX_KES = 150_000;
-const RECEIPT_PATTERN = /^[A-Z0-9]{8,12}$/;
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function normalizeReceipt(value: unknown): string {
-  return typeof value === "string" ? value.replace(/\s+/g, "").toUpperCase() : "";
-}
 
 export async function submitManualDeposit(input: {
   amount: number;
   receipt: string;
 }): Promise<DepositActionResult> {
-  const receipt = normalizeReceipt(input.receipt);
-  if (!RECEIPT_PATTERN.test(receipt)) {
+  const receipt = normalizeMpesaReceipt(input.receipt);
+  if (!isValidMpesaReceipt(receipt)) {
     return {
       ok: false,
       error: "Enter the M-Pesa receipt code from your SMS (e.g. QGH7XXXXX).",
@@ -30,10 +26,10 @@ export async function submitManualDeposit(input: {
 
   const minimum = minKesDeposit();
   const amount = input.amount;
-  if (!Number.isInteger(amount) || amount < minimum || amount > MAX_KES) {
+  if (!Number.isInteger(amount) || amount < minimum || amount > MAX_DEPOSIT_KES) {
     return {
       ok: false,
-      error: `Enter a whole amount between ${formatKes(minimum)} and ${formatKes(MAX_KES)}.`,
+      error: `Enter a whole amount between ${formatKes(minimum)} and ${formatKes(MAX_DEPOSIT_KES)}.`,
     };
   }
 
@@ -70,7 +66,7 @@ export async function submitManualDeposit(input: {
 export async function approveDeposit(
   depositId: string,
 ): Promise<DepositActionResult> {
-  if (!UUID_PATTERN.test(depositId)) {
+  if (!isUuid(depositId)) {
     return { ok: false, error: "Invalid deposit." };
   }
 
@@ -98,7 +94,7 @@ export async function rejectDeposit(
   depositId: string,
   reason?: string,
 ): Promise<DepositActionResult> {
-  if (!UUID_PATTERN.test(depositId)) {
+  if (!isUuid(depositId)) {
     return { ok: false, error: "Invalid deposit." };
   }
 
@@ -125,7 +121,7 @@ export async function rejectDeposit(
 export async function resendDeposit(
   depositId: string,
 ): Promise<DepositActionResult> {
-  if (!UUID_PATTERN.test(depositId)) {
+  if (!isUuid(depositId)) {
     return { ok: false, error: "Invalid deposit." };
   }
 

@@ -11,12 +11,10 @@ import { getPaymentService } from "@/lib/payments/instance";
 import { createLogger } from "@/lib/payments/logger";
 import { serializePayment } from "@/lib/payments/presentation";
 import { consumeRateLimit } from "@/lib/payments/rate-limit";
+import { isUuid } from "@/lib/utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(
   request: NextRequest,
@@ -57,7 +55,7 @@ export async function POST(
     }
 
     const { id } = await params;
-    if (!UUID_PATTERN.test(id)) {
+    if (!isUuid(id)) {
       return apiErrorResponse(404, "NOT_FOUND", "Payment not found.", requestId);
     }
 

@@ -7,6 +7,7 @@ import {
   createServiceClient,
   SupabaseServiceConfigurationError,
 } from "@/lib/supabase/service";
+import { isUuid } from "@/lib/utils";
 
 export type KycAdminActionResult = { ok: true } | { ok: false; error: string };
 
@@ -19,9 +20,6 @@ export type KycDocumentUrls = {
 export type KycDocumentUrlResult =
   | { ok: true; urls: KycDocumentUrls }
   | { ok: false; error: string };
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function requireAdmin(): Promise<
   { ok: true } | { ok: false; error: string }
@@ -66,7 +64,7 @@ function mapRpcError(message: string | undefined, fallback: string): string {
 export async function getKycDocumentUrls(
   submissionId: string,
 ): Promise<KycDocumentUrlResult> {
-  if (!UUID_PATTERN.test(submissionId)) {
+  if (!isUuid(submissionId)) {
     return { ok: false, error: "Invalid submission." };
   }
 
@@ -127,7 +125,7 @@ export async function getKycDocumentUrls(
 export async function approveKycSubmission(
   submissionId: string,
 ): Promise<KycAdminActionResult> {
-  if (!UUID_PATTERN.test(submissionId)) {
+  if (!isUuid(submissionId)) {
     return { ok: false, error: "Invalid submission." };
   }
 
@@ -155,7 +153,7 @@ export async function approveKycSubmission(
 export async function deleteKycDocuments(
   submissionId: string,
 ): Promise<KycAdminActionResult> {
-  if (!UUID_PATTERN.test(submissionId)) {
+  if (!isUuid(submissionId)) {
     return { ok: false, error: "Invalid submission." };
   }
 
@@ -191,7 +189,7 @@ export async function rejectKycSubmission(
   submissionId: string,
   reason: string,
 ): Promise<KycAdminActionResult> {
-  if (!UUID_PATTERN.test(submissionId)) {
+  if (!isUuid(submissionId)) {
     return { ok: false, error: "Invalid submission." };
   }
 

@@ -1,5 +1,7 @@
 "use server";
 
+import { isValidEmail } from "@/lib/auth/errors";
+
 export type ContactFormState = {
   status: "idle" | "success" | "error";
   message: string;
@@ -9,8 +11,6 @@ export type ContactFormState = {
     message?: string;
   };
 };
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function submitContact(
   _prev: ContactFormState,
@@ -25,7 +25,7 @@ export async function submitContact(
   if (name.length < 2) {
     fieldErrors.name = "Enter your name (at least 2 characters).";
   }
-  if (!EMAIL_PATTERN.test(email)) {
+  if (!isValidEmail(email)) {
     fieldErrors.email = "Enter a valid email address.";
   }
   if (message.length < 10) {

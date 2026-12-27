@@ -386,10 +386,6 @@ export function isKnownSymbol(symbol: string | null | undefined): boolean {
   return Boolean(symbol) && instruments.some((item) => item.symbol === symbol);
 }
 
-export function getInitialChangePct(symbol: string): number {
-  return getInstrument(symbol).changePct;
-}
-
 /**
  * Deriv tick-symbol prefix used when streaming live quotes. Forex and metals
  * use `frx`, crypto uses `cry`, and synthetic indices use their raw symbol.

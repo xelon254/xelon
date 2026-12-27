@@ -13,7 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { formatKes } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
-import { formatMoney } from "@/lib/utils";
+import { formatDateTime, formatMoney } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -46,19 +46,6 @@ type ApprovedDeposit = {
 type PendingWithdrawal = {
   amount: number | string;
 };
-
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function when(value: string | null): string {
-  if (!value) {
-    return "—";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
-}
 
 function StatCard({
   label,
@@ -233,7 +220,7 @@ export default async function AdminOverviewPage() {
                     {emailById.get(row.user_id) ?? "Unknown user"}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {when(row.created_at)} · code{" "}
+                    {formatDateTime(row.created_at)} · code{" "}
                     <span className="font-mono uppercase">{row.mpesa_receipt}</span>
                   </p>
                 </div>
@@ -273,7 +260,7 @@ export default async function AdminOverviewPage() {
                     {row.email ?? "Unknown user"}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    Joined {when(row.created_at)}
+                    Joined {formatDateTime(row.created_at)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

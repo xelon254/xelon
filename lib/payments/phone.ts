@@ -26,10 +26,6 @@ export function normalizeKenyanPhone(raw: unknown): string | null {
   return null;
 }
 
-export function isValidKenyanPhone(raw: unknown): boolean {
-  return normalizeKenyanPhone(raw) !== null;
-}
-
 export function maskPhone(phone: string): string {
   return phone.replace(/(\d{3})\d+(\d{3})/, "$1****$2");
 }

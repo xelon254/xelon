@@ -49,7 +49,7 @@ import {
   type KycScanReport,
 } from "@/lib/kyc/shared";
 import { createClient } from "@/lib/supabase/client";
-import { cn } from "@/lib/utils";
+import { cn, formatDateTime } from "@/lib/utils";
 
 const DOC_KINDS: KycDocKind[] = ["front", "back", "selfie"];
 
@@ -110,19 +110,6 @@ const DOC_PASS_LABEL: Record<KycDocKind, string> = {
   back: "National ID back detected",
   selfie: "Face detected",
 };
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function formatDateTime(value: string | null | undefined): string {
-  if (!value) {
-    return "—";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : dateTimeFormatter.format(date);
-}
 
 type FieldErrors = {
   fullName?: string;

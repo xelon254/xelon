@@ -35,17 +35,18 @@ describe("loadPaymentConfig", () => {
       shortcode: "174379",
       passkey: "passkey",
       callbackUrl: "https://xelonmarkets.tech/api/callbacks/mpesa",
-      transactionType: "CustomerBuyGoodsOnline",
+      transactionType: "CustomerPayBillOnline",
       callbackTimeoutSeconds: 60,
     });
   });
 
-  it("uses the production base URL when DARAJA_ENV=production", () => {
+  it("uses the production base URL and Buy Goods default when DARAJA_ENV=production", () => {
     const config = loadPaymentConfig(
       env({ ...BASE_ENV, DARAJA_ENV: "production" }),
     );
     expect(config.environment).toBe("production");
     expect(config.baseUrl).toBe("https://api.safaricom.co.ke");
+    expect(config.transactionType).toBe("CustomerBuyGoodsOnline");
   });
 
   it("rejects a missing or invalid DARAJA_ENV", () => {
@@ -88,10 +89,19 @@ describe("loadPaymentConfig", () => {
     }
   });
 
-  it("supports the Paybill transaction type override", () => {
+  it("supports explicit transaction type overrides and rejects invalid values", () => {
     expect(
       loadPaymentConfig(
-        env({ ...BASE_ENV, DARAJA_TRANSACTION_TYPE: "CustomerPayBillOnline" }),
+        env({ ...BASE_ENV, DARAJA_TRANSACTION_TYPE: "CustomerBuyGoodsOnline" }),
+      ).transactionType,
+    ).toBe("CustomerBuyGoodsOnline");
+    expect(
+      loadPaymentConfig(
+        env({
+          ...BASE_ENV,
+          DARAJA_ENV: "production",
+          DARAJA_TRANSACTION_TYPE: "CustomerPayBillOnline",
+        }),
       ).transactionType,
     ).toBe("CustomerPayBillOnline");
     expect(() =>

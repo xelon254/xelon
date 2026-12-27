@@ -32,7 +32,7 @@ export function createTestConfig(
     shortcode: TEST_SHORTCODE,
     passkey: TEST_PASSKEY,
     callbackUrl: "https://example.test/api/callbacks/mpesa",
-    transactionType: "CustomerBuyGoodsOnline",
+    transactionType: "CustomerPayBillOnline",
     callbackTimeoutSeconds: 60,
     ...overrides,
   };

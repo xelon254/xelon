@@ -31,6 +31,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  MAX_DEPOSIT_KES,
   MIN_DEPOSIT_USD,
   formatKes,
   kesFromUsd,
@@ -40,7 +41,12 @@ import {
 import { normalizeKenyanPhone } from "@/lib/payments/phone";
 import { useAccount } from "@/lib/hooks/use-account";
 import type { DepositStatusResult } from "@/lib/services/types";
-import { cn, formatMoney } from "@/lib/utils";
+import {
+  cn,
+  formatMoney,
+  isValidMpesaReceipt,
+  normalizeMpesaReceipt,
+} from "@/lib/utils";
 
 type DepositTab = "deposit" | "withdraw";
 type Stage = "form" | "confirm" | "processing" | "waiting" | "sent" | "requested";
@@ -86,15 +92,9 @@ const liveMethods: PaymentMethod[] = [
 const POLL_INTERVAL_MS = 2000;
 const POLL_TIMEOUT_MS = 60_000;
 const LIVE_MIN_KES = minKesDeposit();
-const LIVE_MAX_KES = 150_000;
 const DEMO_MAX_AMOUNT = 1_000_000;
-const RECEIPT_PATTERN = /^[A-Z0-9]{8,12}$/;
 const TILL_NUMBER = process.env.NEXT_PUBLIC_MPESA_TILL_NUMBER?.trim() ?? "";
 const TILL_ACCOUNT_NAME = "Malihub Enterprises";
-
-function isValidPhone(value: string): boolean {
-  return normalizeKenyanPhone(value) !== null;
-}
 
 type DepositModalProps = {
   open: boolean;
@@ -162,7 +162,7 @@ export function DepositModal({
 
   const amountValue = Number.parseFloat(amount);
   const depositMin = liveDeposit ? LIVE_MIN_KES : MIN_DEPOSIT_USD;
-  const amountCap = liveDeposit ? LIVE_MAX_KES : DEMO_MAX_AMOUNT;
+  const amountCap = liveDeposit ? MAX_DEPOSIT_KES : DEMO_MAX_AMOUNT;
   const validAmount =
     Number.isFinite(amountValue) &&
     (tab === "deposit"
@@ -217,7 +217,7 @@ export function DepositModal({
       if (tab === "deposit") {
         setError(
           liveDeposit
-            ? `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(LIVE_MAX_KES)}. Minimum deposit is $${MIN_DEPOSIT_USD}.`
+            ? `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(MAX_DEPOSIT_KES)}. Minimum deposit is $${MIN_DEPOSIT_USD}.`
             : `Enter an amount from ${formatMoney(MIN_DEPOSIT_USD)} to ${formatMoney(DEMO_MAX_AMOUNT)}.`,
         );
       } else {
@@ -225,7 +225,7 @@ export function DepositModal({
       }
       return;
     }
-    if ((liveDeposit || liveWithdraw) && !isValidPhone(phone)) {
+    if ((liveDeposit || liveWithdraw) && !normalizeKenyanPhone(phone)) {
       setPhoneError("Enter a valid Safaricom number, e.g. 0712 345 678.");
       return;
     }
@@ -247,15 +247,15 @@ export function DepositModal({
       return;
     }
 
-    const code = receipt.replace(/\s+/g, "").toUpperCase();
-    if (!RECEIPT_PATTERN.test(code)) {
+    const code = normalizeMpesaReceipt(receipt);
+    if (!isValidMpesaReceipt(code)) {
       setReceiptError("Enter the receipt code from your M-Pesa SMS (e.g. QGH7XXXXX).");
       return;
     }
 
     if (!validAmount) {
       setError(
-        `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(LIVE_MAX_KES)}.`,
+        `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(MAX_DEPOSIT_KES)}.`,
       );
       return;
     }
@@ -392,7 +392,7 @@ export function DepositModal({
           });
         } else if (result.reason === "INVALID_AMOUNT") {
           setError(
-            `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(LIVE_MAX_KES)}. Minimum deposit is $${MIN_DEPOSIT_USD}.`,
+            `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(MAX_DEPOSIT_KES)}. Minimum deposit is $${MIN_DEPOSIT_USD}.`,
           );
         } else if (result.reason === "DARAJA_ERROR") {
           toast.error("STK push request failed", {

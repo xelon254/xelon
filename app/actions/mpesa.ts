@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { minKesDeposit, usdFromKes } from "@/lib/currency";
+import { MAX_DEPOSIT_KES, minKesDeposit, usdFromKes } from "@/lib/currency";
 import { PaymentError } from "@/lib/payments/errors";
 import { getPaymentService } from "@/lib/payments/instance";
 import { normalizeKenyanPhone } from "@/lib/payments/phone";
@@ -18,7 +18,6 @@ import {
 } from "@/lib/supabase/service";
 
 const MIN_AMOUNT = minKesDeposit();
-const MAX_AMOUNT = 150_000;
 
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_ATTEMPTS = 3;
@@ -87,7 +86,7 @@ export async function initiateDeposit(input: {
     typeof input.amount !== "number" ||
     !Number.isInteger(input.amount) ||
     input.amount < MIN_AMOUNT ||
-    input.amount > MAX_AMOUNT
+    input.amount > MAX_DEPOSIT_KES
   ) {
     return { ok: false, reason: "INVALID_AMOUNT" };
   }

@@ -43,7 +43,7 @@ import {
   KYC_STATUS_LABELS,
   type KycStatus,
 } from "@/lib/kyc/shared";
-import { formatMoney } from "@/lib/utils";
+import { formatDate, formatMoney } from "@/lib/utils";
 
 export type AdminUserRow = {
   id: string;
@@ -66,18 +66,6 @@ function kycBadgeVariant(status: KycStatus) {
     return "destructive" as const;
   }
   return "outline" as const;
-}
-
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-});
-
-function joined(value: string | null): string {
-  if (!value) {
-    return "—";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
 }
 
 export function AdminUsersView({
@@ -305,7 +293,7 @@ export function AdminUsersView({
                         {formatMoney(row.balanceUsd)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                        {joined(row.createdAt)}
+                        {formatDate(row.createdAt)}
                       </TableCell>
                       <TableCell>
                         {row.isAdmin ? (

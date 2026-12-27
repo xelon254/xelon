@@ -29,7 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cn, formatMoney } from "@/lib/utils";
+import { cn, formatDateTime, formatMoney } from "@/lib/utils";
 
 export type AdminWithdrawalRow = {
   id: string;
@@ -51,19 +51,6 @@ const rejectReasons = [
   "Payout details conflict. Please double-check your number and request again.",
   OTHER_REASON,
 ];
-
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function formatWhen(value: string | null): string {
-  if (!value) {
-    return "—";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
-}
 
 export function AdminWithdrawalsView({ rows }: { rows: AdminWithdrawalRow[] }) {
   const router = useRouter();
@@ -167,7 +154,7 @@ export function AdminWithdrawalsView({ rows }: { rows: AdminWithdrawalRow[] }) {
                   return (
                     <TableRow key={row.id}>
                       <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                        {formatWhen(row.createdAt)}
+                        {formatDateTime(row.createdAt)}
                       </TableCell>
                       <TableCell className="text-[12px]">{row.email}</TableCell>
                       <TableCell className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums">
@@ -243,7 +230,7 @@ export function AdminWithdrawalsView({ rows }: { rows: AdminWithdrawalRow[] }) {
                 {processed.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                      {formatWhen(row.createdAt)}
+                      {formatDateTime(row.createdAt)}
                     </TableCell>
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums">
@@ -263,7 +250,7 @@ export function AdminWithdrawalsView({ rows }: { rows: AdminWithdrawalRow[] }) {
                       {row.reason ?? "—"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                      {formatWhen(row.processedAt)}
+                      {formatDateTime(row.processedAt)}
                     </TableCell>
                   </TableRow>
                 ))}

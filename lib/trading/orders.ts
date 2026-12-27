@@ -184,12 +184,3 @@ export function protectionHit(
   }
   return null;
 }
-
-/** Distance from the current price expressed in pips, for UI hints. */
-export function pipsBetween(
-  from: number,
-  to: number,
-  pipSize: number,
-): number {
-  return Math.abs(to - from) / pipSize;
-}

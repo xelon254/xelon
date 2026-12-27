@@ -5,11 +5,10 @@ import {
   createServiceClient,
   SupabaseServiceConfigurationError,
 } from "@/lib/supabase/service";
+import { isUuid } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DOC_KINDS = new Set(["front", "back", "selfie"]);
 
 function fail(error: string, status: number) {
@@ -32,7 +31,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string; kind: string }> },
 ) {
   const { id, kind } = await params;
-  if (!UUID_PATTERN.test(id) || !DOC_KINDS.has(kind)) {
+  if (!isUuid(id) || !DOC_KINDS.has(kind)) {
     return fail("Not found.", 404);
   }
 

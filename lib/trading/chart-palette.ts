@@ -50,13 +50,6 @@ export const CHART_PALETTE_STORAGE_KEY = "xelon:chart-palette";
 
 export const DEFAULT_CANDLE_PALETTE_ID: CandlePaletteId = "mt5";
 
-export function isCandlePaletteId(value: unknown): value is CandlePaletteId {
-  return (
-    typeof value === "string" &&
-    CANDLE_PALETTES.some((palette) => palette.id === value)
-  );
-}
-
 export function getCandlePalette(id: unknown): CandlePalette {
   return (
     CANDLE_PALETTES.find((palette) => palette.id === id) ?? CANDLE_PALETTES[0]

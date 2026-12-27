@@ -118,11 +118,14 @@ export function isCallbackTokenValid(
 
 function readTransactionType(
   env: NodeJS.ProcessEnv,
+  environment: DarajaEnvironment,
 ): DarajaTransactionType {
   const value = env.DARAJA_TRANSACTION_TYPE?.trim();
   if (!value) {
-    // Xelon collects through a Buy Goods till by default.
-    return "CustomerBuyGoodsOnline";
+    // Safaricom's sandbox shortcode 174379 only accepts Paybill.
+    return environment === "sandbox"
+      ? "CustomerPayBillOnline"
+      : "CustomerBuyGoodsOnline";
   }
   if (
     value === "CustomerBuyGoodsOnline" ||
@@ -169,7 +172,7 @@ export function loadPaymentConfig(
     shortcode: required(env, "DARAJA_SHORTCODE"),
     passkey: required(env, "DARAJA_PASSKEY"),
     callbackUrl: readCallbackUrl(env),
-    transactionType: readTransactionType(env),
+    transactionType: readTransactionType(env, environment),
     callbackTimeoutSeconds: readCallbackTimeout(env),
   };
 }

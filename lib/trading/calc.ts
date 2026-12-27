@@ -33,10 +33,6 @@ export function quoteToUsd(instrument: Instrument, quotes: Quotes): number {
   return conversion.invert ? 1 / rate : rate;
 }
 
-export function spreadPips(instrument: Instrument, spread: number): number {
-  return spread / instrument.pipSize;
-}
-
 export function pipValuePerLot(instrument: Instrument): number {
   return instrument.contractSize * instrument.pipSize;
 }
@@ -81,8 +77,4 @@ export function realizedPnl(
 ): number {
   const direction = side === "buy" ? 1 : -1;
   return (closePrice - openPrice) * direction * lots * contractSize * usdRate;
-}
-
-export function formatPips(value: number): string {
-  return `${value.toFixed(1)} pips`;
 }

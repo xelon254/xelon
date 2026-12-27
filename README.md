@@ -196,7 +196,7 @@ Copy [`.env.example`](.env.example) (or update `.env.local.example`) and fill in
 | `DARAJA_PASSKEY` | Lipa na M-Pesa Online passkey (required, server-only) |
 | `DARAJA_CALLBACK_URL` | Public HTTPS callback URL, e.g. `https://xelonmarkets.tech/api/callbacks/mpesa` (required) |
 | `DARAJA_BASE_URL` | Optional override; defaults to `https://sandbox.safaricom.co.ke` or `https://api.safaricom.co.ke` and must be HTTPS |
-| `DARAJA_TRANSACTION_TYPE` | Optional `CustomerBuyGoodsOnline` (default, matches the Buy Goods till) or `CustomerPayBillOnline` |
+| `DARAJA_TRANSACTION_TYPE` | Optional. Defaults to `CustomerPayBillOnline` in sandbox (shortcode `174379`) and `CustomerBuyGoodsOnline` in production; override with `CustomerPayBillOnline` for a Paybill |
 | `DARAJA_CALLBACK_SECRET` | Optional extra protection: appended as `?token=...` to the callback URL sent to Daraja and required on incoming callbacks |
 | `CALLBACK_TIMEOUT_SECONDS` | PENDING age after which reconciliation queries Daraja (default `60`) |
 | `PAYMENTS_API_KEY` | Shared secret for server-to-server payment API calls and the reconciler (`Authorization: Bearer <key>` or `x-api-key`) |
@@ -327,7 +327,7 @@ The job logs structured JSON summaries (`checked`, `updated`, `pending`, `skippe
 ### Switching to production
 
 1. In the Daraja portal, create/activate the production app, generate the production passkey for the live till, and copy the production consumer key/secret, shortcode (`DARAJA_SHORTCODE`), and passkey (`DARAJA_PASSKEY`).
-2. Set `DARAJA_ENV=production`, `DARAJA_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/mpesa` (HTTPS required), and all production Daraja values in the server's `.env.local`. Keep `DARAJA_TRANSACTION_TYPE=CustomerBuyGoodsOnline` for the Buy Goods till (use `CustomerPayBillOnline` only if collecting through a Paybill).
+2. Set `DARAJA_ENV=production`, `DARAJA_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/mpesa` (HTTPS required), and all production Daraja values in the server's `.env.local`. Leave `DARAJA_TRANSACTION_TYPE` unset for the Buy Goods till default (`CustomerBuyGoodsOnline`), or set `CustomerPayBillOnline` if collecting through a Paybill.
 3. Confirm the callback URL is reachable from the public internet and nginx proxies `/api/callbacks/mpesa` to the app; do not enable any basic-auth/WAF challenge on that path.
 4. Run `npm install`, `npm run build`, and restart PM2 (`pm2 restart xelon --update-env`, plus `xelon-reconciler`). Check `GET https://xelonmarkets.tech/health`.
 5. Make a small real deposit (for example KES 10), confirm the callback arrives, the payment becomes `SUCCESS` with a receipt, and `deposit_intents` reaches `completed` with the USD credit applied once.
@@ -417,7 +417,7 @@ Add these under Vercel → Project → Settings → Environment Variables (Produ
 | `NEXT_PUBLIC_DATA_MODE` | `live` (or `demo`) |
 | `DARAJA_ENV`, `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_SHORTCODE`, `DARAJA_PASSKEY` | Safaricom Daraja production credentials (server-only; sandbox values will not work in production) |
 | `DARAJA_CALLBACK_URL` | `https://your-domain/api/callbacks/mpesa` (public HTTPS; required) |
-| `DARAJA_BASE_URL`, `DARAJA_TRANSACTION_TYPE`, `DARAJA_CALLBACK_SECRET` | Optional overrides (`CustomerBuyGoodsOnline` default; callback token) |
+| `DARAJA_BASE_URL`, `DARAJA_TRANSACTION_TYPE`, `DARAJA_CALLBACK_SECRET` | Optional overrides (`CustomerPayBillOnline` sandbox / `CustomerBuyGoodsOnline` production default; callback token) |
 | `CALLBACK_TIMEOUT_SECONDS` | `60` (or your reconciliation threshold) |
 | `PAYMENTS_API_KEY` | Long random server-to-server key for payment endpoints and the reconciler |
 | `NEXT_PUBLIC_APP_URL` | `https://your-domain` |

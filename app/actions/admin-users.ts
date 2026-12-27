@@ -2,17 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 
+import { isValidEmail } from "@/lib/auth/errors";
 import {
   createServiceClient,
   SupabaseServiceConfigurationError,
 } from "@/lib/supabase/service";
 import { createClient } from "@/lib/supabase/server";
+import { isUuid } from "@/lib/utils";
 
 export type AdminActionResult = { ok: true } | { ok: false; error: string };
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function mapError(message: string | undefined, fallback: string): string {
   if (!message) {
@@ -62,7 +60,7 @@ export async function adjustUserBalance(input: {
   amount: number;
   reason: string;
 }): Promise<AdminActionResult> {
-  if (!UUID_PATTERN.test(input.userId)) {
+  if (!isUuid(input.userId)) {
     return { ok: false, error: "Invalid user." };
   }
   if (!Number.isFinite(input.amount) || input.amount === 0) {
@@ -91,7 +89,7 @@ export async function createUser(input: {
   password: string;
 }): Promise<AdminActionResult> {
   const email = input.email.trim().toLowerCase();
-  if (!EMAIL_PATTERN.test(email)) {
+  if (!isValidEmail(email)) {
     return { ok: false, error: "Enter a valid email address." };
   }
   if (input.password.length < 8) {
@@ -133,7 +131,7 @@ export async function createUser(input: {
 }
 
 export async function deleteUser(userId: string): Promise<AdminActionResult> {
-  if (!UUID_PATTERN.test(userId)) {
+  if (!isUuid(userId)) {
     return { ok: false, error: "Invalid user." };
   }
 
@@ -177,7 +175,7 @@ export async function setUserAdmin(input: {
   userId: string;
   isAdmin: boolean;
 }): Promise<AdminActionResult> {
-  if (!UUID_PATTERN.test(input.userId)) {
+  if (!isUuid(input.userId)) {
     return { ok: false, error: "Invalid user." };
   }
 

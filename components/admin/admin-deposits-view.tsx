@@ -27,7 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatKes } from "@/lib/currency";
-import { cn, formatMoney } from "@/lib/utils";
+import { cn, formatDateTime, formatMoney } from "@/lib/utils";
 
 const OTHER_REASON = "Other reason (use the note below)";
 
@@ -51,19 +51,6 @@ export type AdminDepositRow = {
   createdAt: string;
   processedAt: string | null;
 };
-
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-function formatWhen(value: string | null): string {
-  if (!value) {
-    return "—";
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
-}
 
 export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
   const router = useRouter();
@@ -166,7 +153,7 @@ export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
                   return (
                     <TableRow key={row.id}>
                       <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                        {formatWhen(row.createdAt)}
+                        {formatDateTime(row.createdAt)}
                       </TableCell>
                       <TableCell className="text-[12px]">
                         {row.email}
@@ -247,7 +234,7 @@ export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
                 {processed.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                      {formatWhen(row.createdAt)}
+                      {formatDateTime(row.createdAt)}
                     </TableCell>
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums">
@@ -268,7 +255,7 @@ export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
                       {row.rejectionReason ?? "—"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
-                      {formatWhen(row.processedAt)}
+                      {formatDateTime(row.processedAt)}
                     </TableCell>
                   </TableRow>
                 ))}

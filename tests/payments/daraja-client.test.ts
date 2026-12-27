@@ -122,7 +122,7 @@ describe("DarajaClient STK Push", () => {
       BusinessShortCode: TEST_SHORTCODE,
       Password: buildDarajaPassword(TEST_SHORTCODE, TEST_PASSKEY, timestamp),
       Timestamp: timestamp,
-      TransactionType: "CustomerBuyGoodsOnline",
+      TransactionType: "CustomerPayBillOnline",
       Amount: 150,
       PartyA: "254712345678",
       PartyB: TEST_SHORTCODE,

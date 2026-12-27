@@ -2,29 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 
+import { normalizeKenyanPhone } from "@/lib/payments/phone";
 import type { PaymentResult } from "@/lib/services/types";
 import { createClient } from "@/lib/supabase/server";
+import { isUuid } from "@/lib/utils";
 
 export type WithdrawalActionResult = { ok: true } | { ok: false; error: string };
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_WITHDRAWAL_USD = 1_000_000;
-
-function normalizePhone(value: string): string {
-  return value.replace(/[\s\-().+]/g, "");
-}
-
-function isValidPhone(value: string): boolean {
-  return /^(?:254|0)[71]\d{8}$/.test(normalizePhone(value));
-}
 
 export async function requestWithdrawal(input: {
   amount: number;
   phone: string;
 }): Promise<PaymentResult> {
-  const phone = normalizePhone(input.phone ?? "");
-  if (!isValidPhone(phone)) {
+  const phone = normalizeKenyanPhone(input.phone ?? "");
+  if (!phone) {
     return { ok: false, reason: "INVALID_PHONE" };
   }
 
@@ -75,7 +67,7 @@ export async function requestWithdrawal(input: {
 export async function approveWithdrawal(
   withdrawalId: string,
 ): Promise<WithdrawalActionResult> {
-  if (!UUID_PATTERN.test(withdrawalId)) {
+  if (!isUuid(withdrawalId)) {
     return { ok: false, error: "Invalid withdrawal." };
   }
 
@@ -102,7 +94,7 @@ export async function rejectWithdrawal(
   withdrawalId: string,
   reason: string,
 ): Promise<WithdrawalActionResult> {
-  if (!UUID_PATTERN.test(withdrawalId)) {
+  if (!isUuid(withdrawalId)) {
     return { ok: false, error: "Invalid withdrawal." };
   }
 
