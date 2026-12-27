@@ -14,7 +14,7 @@ Requires Node.js 20+.
 
 ```bash
 npm install
-cp .env.local.example .env.local   # then fill in your Supabase values
+cp .env.example .env.local   # then fill in your values
 npm run dev
 ```
 
@@ -185,7 +185,7 @@ RLS is enabled on all three payment tables with no browser policies; only the se
 
 ### Environment variables
 
-Copy [`.env.example`](.env.example) (or update `.env.local.example`) and fill in real values locally in `.env.local` (gitignored). Never commit credentials, API passwords/tokens, or API keys, and never prefix server-only values with `NEXT_PUBLIC_`.
+Copy [`.env.example`](.env.example) to `.env.local` and fill in real values locally. `.env.local` is gitignored; never commit credentials, API passwords/tokens, or API keys, and never prefix server-only values with `NEXT_PUBLIC_`.
 
 | Variable | Purpose |
 | --- | --- |
@@ -298,7 +298,7 @@ A successful callback requires a receipt (`MPESA_Reference` or `Transaction_Refe
 
 ### Testing PayHero
 
-1. Create a PayHero account, register/link your till (`179455` / Malihub Enterprises) as a Payment Channel in the dashboard, and confirm the Service Wallet has a balance. Copy the numeric **Payment Channel ID** (not the till number) and API username/password (or token) into `.env.local`. Set `PAYHERO_CALLBACK_URL` to a public HTTPS URL (use a tunnel such as ngrok/cloudflared for local tests, or the VPS domain).
+1. Create a PayHero account, register/link your till (`1794355` / Malihub Enterprises) as a Payment Channel in the dashboard, and confirm the Service Wallet has a balance. Copy the numeric **Payment Channel ID** (not the till number) and API username/password (or token) into `.env.local`. Set `PAYHERO_CALLBACK_URL` to a public HTTPS URL (use a tunnel such as ngrok/cloudflared for local tests, or the VPS domain).
 2. Safaricom/PayHero cannot reach localhost. Start the app (`npm run dev`), expose it with a public HTTPS tunnel, and put the tunnel URL in `PAYHERO_CALLBACK_URL`. Restart the dev server after editing `.env.local`.
 3. Run `supabase/payhero.sql` and start the app with `SUPABASE_SERVICE_ROLE_KEY` and `PAYMENTS_API_KEY` set. Check `GET /health` returns `{"status":"ok","provider":"payhero", ...}`.
 4. Send a small real STK Push (a small amount such as **KES 1–10**, using your own Safaricom number via the curl example above or the live deposit modal). Confirm the response includes `id`, `status: "PENDING"`, and `reference` (PayHero's reference).
