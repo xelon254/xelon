@@ -321,7 +321,7 @@ export function PriceChart({
       return;
     }
     document.fonts
-      .load('700 11px "Overpass Mono"')
+      .load('700 11px "GeistSans"')
       .catch(() => undefined)
       .finally(() => {
         if (!cancelled) {
@@ -366,7 +366,7 @@ export function PriceChart({
         textColor: chrome.text,
         attributionLogo: false,
         fontFamily:
-          "'Overpass Mono', 'GeistSans', 'GeistSans Fallback', ui-sans-serif, sans-serif",
+          "'GeistSans', 'GeistSans Fallback', ui-sans-serif, system-ui, sans-serif",
         fontSize: 11,
         panes: {
           enableResize: true,

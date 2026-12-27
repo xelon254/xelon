@@ -2,14 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-@font-face {
-  font-family: "Overpass Mono";
-  src: url("/fonts/overpass-mono-latin.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: block;
-}
-
 @layer base {
   :root {
     color-scheme: light;
