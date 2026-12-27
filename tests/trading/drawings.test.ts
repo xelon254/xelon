@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_DRAWING_COLOR_ID,
+  DEFAULT_NOTE_SHAPE,
   DRAWING_COLORS,
   MAX_DRAWINGS_PER_SYMBOL,
   MAX_NOTE_LENGTH,
+  NOTE_SHAPES,
   drawingPointCount,
   getDrawingColor,
+  getNoteShape,
   isDrawingColorId,
+  isNoteShape,
   makeDrawingId,
   normalizeDrawingStore,
   normalizeDrawings,
@@ -38,6 +42,24 @@ describe("drawing colours", () => {
     const blue = DRAWING_COLORS.find((item) => item.id === "blue");
     expect(getDrawingColor("blue", false)).toBe(blue?.dark);
     expect(getDrawingColor("blue", true)).toBe(blue?.light);
+  });
+});
+
+describe("note shapes", () => {
+  it("exposes rounded, rectangle, and pill options", () => {
+    expect(NOTE_SHAPES.map((shape) => shape.id)).toEqual([
+      "rounded",
+      "rectangle",
+      "pill",
+    ]);
+  });
+
+  it("validates and falls back to the default shape", () => {
+    expect(isNoteShape("rectangle")).toBe(true);
+    expect(isNoteShape("diamond")).toBe(false);
+    expect(getNoteShape("pill")).toBe("pill");
+    expect(getNoteShape("diamond")).toBe(DEFAULT_NOTE_SHAPE);
+    expect(getNoteShape(undefined)).toBe(DEFAULT_NOTE_SHAPE);
   });
 });
 
@@ -103,6 +125,67 @@ describe("normalizeDrawings", () => {
     expect(result).toHaveLength(1);
     expect(result[0].text).toHaveLength(MAX_NOTE_LENGTH);
     expect(result[0].text).toBe("x".repeat(MAX_NOTE_LENGTH));
+  });
+
+  it("defaults legacy notes to the rounded shape", () => {
+    const result = normalizeDrawings([
+      { type: "note", points: [basePoint], text: "Legacy", color: "gold" },
+    ]);
+    expect(result).toEqual([
+      {
+        id: expect.any(String),
+        type: "note",
+        points: [basePoint],
+        color: "gold",
+        text: "Legacy",
+        noteShape: DEFAULT_NOTE_SHAPE,
+      },
+    ]);
+  });
+
+  it("preserves valid note shapes and falls back on invalid ones", () => {
+    const result = normalizeDrawings([
+      {
+        id: "n1",
+        type: "note",
+        points: [basePoint],
+        text: "Rectangle",
+        color: "blue",
+        noteShape: "rectangle",
+      },
+      {
+        id: "n2",
+        type: "note",
+        points: [basePoint],
+        text: "Pill",
+        color: "green",
+        noteShape: "pill",
+      },
+      {
+        id: "n3",
+        type: "note",
+        points: [basePoint],
+        text: "Invalid",
+        color: "red",
+        noteShape: "diamond",
+      },
+    ]);
+    expect(result[0]?.noteShape).toBe("rectangle");
+    expect(result[1]?.noteShape).toBe("pill");
+    expect(result[2]?.noteShape).toBe(DEFAULT_NOTE_SHAPE);
+  });
+
+  it("does not attach note shapes to other drawing types", () => {
+    const result = normalizeDrawings([
+      {
+        id: "h1",
+        type: "horizontal",
+        points: [basePoint],
+        color: "gold",
+        noteShape: "pill",
+      },
+    ]);
+    expect(result[0]).not.toHaveProperty("noteShape");
   });
 
   it("repairs duplicate and missing ids", () => {

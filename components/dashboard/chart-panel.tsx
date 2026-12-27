@@ -43,14 +43,18 @@ import {
 } from "@/lib/trading/chart-palette";
 import {
   DEFAULT_DRAWING_COLOR_ID,
+  DEFAULT_NOTE_SHAPE,
   DRAWINGS_STORAGE_KEY,
   DRAWING_COLOR_STORAGE_KEY,
+  DRAWING_NOTE_SHAPE_STORAGE_KEY,
+  getNoteShape,
   normalizeDrawingStore,
   normalizeDrawings,
   type ChartDrawing,
   type DrawingColorId,
   type DrawingStore,
   type DrawingTool,
+  type NoteShape,
 } from "@/lib/trading/drawings";
 import {
   INDICATORS_STORAGE_KEY,
@@ -314,6 +318,8 @@ type ChartPanelProps = {
   onDrawingToolChange?: (tool: DrawingTool | null) => void;
   drawingColor?: DrawingColorId;
   onDrawingColorChange?: (color: DrawingColorId) => void;
+  drawingNoteShape?: NoteShape;
+  onDrawingNoteShapeChange?: (shape: NoteShape) => void;
 };
 
 const NO_DRAWINGS: ChartDrawing[] = [];
@@ -360,6 +366,8 @@ export function ChartPanel({
   onDrawingToolChange,
   drawingColor,
   onDrawingColorChange,
+  drawingNoteShape,
+  onDrawingNoteShapeChange,
 }: ChartPanelProps) {
   const instrument = getInstrument(symbol);
   const { positions, pendingOrders } = useAccount();
@@ -381,6 +389,11 @@ export function ChartPanel({
     useLocalStorage<DrawingColorId>(
       DRAWING_COLOR_STORAGE_KEY,
       DEFAULT_DRAWING_COLOR_ID,
+    );
+  const [localDrawingNoteShape, setLocalDrawingNoteShape] =
+    useLocalStorage<NoteShape>(
+      DRAWING_NOTE_SHAPE_STORAGE_KEY,
+      DEFAULT_NOTE_SHAPE,
     );
   const [localDrawingTool, setLocalDrawingTool] =
     useState<DrawingTool | null>(null);
@@ -406,6 +419,9 @@ export function ChartPanel({
     drawingTool === undefined ? localDrawingTool : drawingTool;
   const activeDrawingColor =
     drawingColor ?? localDrawingColor ?? DEFAULT_DRAWING_COLOR_ID;
+  const activeDrawingNoteShape = getNoteShape(
+    drawingNoteShape ?? localDrawingNoteShape,
+  );
   const indicatorConfigs = useMemo(
     () => buildIndicatorConfigs(activeIndicatorPrefs),
     [activeIndicatorPrefs],
@@ -458,6 +474,14 @@ export function ChartPanel({
       onDrawingColorChange(next);
     } else {
       setLocalDrawingColor(next);
+    }
+  }
+
+  function handleDrawingNoteShapeChange(next: NoteShape) {
+    if (onDrawingNoteShapeChange) {
+      onDrawingNoteShapeChange(next);
+    } else {
+      setLocalDrawingNoteShape(next);
     }
   }
 
@@ -801,6 +825,7 @@ export function ChartPanel({
       drawings={activeDrawings}
       drawingTool={activeDrawingTool}
       drawingColor={activeDrawingColor}
+      drawingNoteShape={activeDrawingNoteShape}
       drawingScope={symbol}
       onDrawingsChange={handleDrawingsChange}
       onDrawingToolChange={handleDrawingToolChange}
@@ -894,9 +919,11 @@ export function ChartPanel({
             <DrawingMenu
               tool={activeDrawingTool}
               color={activeDrawingColor}
+              noteShape={activeDrawingNoteShape}
               drawingCount={activeDrawings.length}
               onToolChange={handleDrawingToolChange}
               onColorChange={handleDrawingColorChange}
+              onNoteShapeChange={handleDrawingNoteShapeChange}
               onClear={() => handleDrawingsChange([])}
             />
 

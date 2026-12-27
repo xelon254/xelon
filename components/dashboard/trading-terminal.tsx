@@ -38,6 +38,7 @@ import type {
   ChartDrawing,
   DrawingColorId,
   DrawingTool,
+  NoteShape,
 } from "@/lib/trading/drawings";
 import type { IndicatorPrefs } from "@/lib/trading/indicators";
 import type { ClosedPosition, TradeSide } from "@/lib/trading/types";
@@ -73,6 +74,8 @@ type TradingTerminalProps = {
   onDrawingToolChange: (tool: DrawingTool | null) => void;
   drawingColor: DrawingColorId;
   onDrawingColorChange: (color: DrawingColorId) => void;
+  drawingNoteShape: NoteShape;
+  onDrawingNoteShapeChange: (shape: NoteShape) => void;
   onSelectSymbol: (symbol: string) => void;
   onExit: () => void;
 };
@@ -224,6 +227,8 @@ export function TradingTerminal({
   onDrawingToolChange,
   drawingColor,
   onDrawingColorChange,
+  drawingNoteShape,
+  onDrawingNoteShapeChange,
   onSelectSymbol,
   onExit,
 }: TradingTerminalProps) {
@@ -581,9 +586,11 @@ export function TradingTerminal({
             <DrawingMenu
               tool={drawingTool}
               color={drawingColor}
+              noteShape={drawingNoteShape}
               drawingCount={drawings.length}
               onToolChange={onDrawingToolChange}
               onColorChange={onDrawingColorChange}
+              onNoteShapeChange={onDrawingNoteShapeChange}
               onClear={() => onDrawingsChange([])}
             />
             <PaletteMenu paletteId={paletteId} onChange={onPaletteChange} />
@@ -712,6 +719,8 @@ export function TradingTerminal({
           onDrawingToolChange={onDrawingToolChange}
           drawingColor={drawingColor}
           onDrawingColorChange={onDrawingColorChange}
+          drawingNoteShape={drawingNoteShape}
+          onDrawingNoteShapeChange={onDrawingNoteShapeChange}
         />
       </div>
 

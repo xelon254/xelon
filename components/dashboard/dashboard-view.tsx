@@ -15,14 +15,18 @@ import {
 } from "@/lib/trading/chart-palette";
 import {
   DEFAULT_DRAWING_COLOR_ID,
+  DEFAULT_NOTE_SHAPE,
   DRAWINGS_STORAGE_KEY,
   DRAWING_COLOR_STORAGE_KEY,
+  DRAWING_NOTE_SHAPE_STORAGE_KEY,
+  getNoteShape,
   normalizeDrawingStore,
   normalizeDrawings,
   type ChartDrawing,
   type DrawingColorId,
   type DrawingStore,
   type DrawingTool,
+  type NoteShape,
 } from "@/lib/trading/drawings";
 import {
   INDICATORS_STORAGE_KEY,
@@ -65,6 +69,10 @@ export function DashboardView() {
   const [drawingColor, setDrawingColor] = useLocalStorage<DrawingColorId>(
     DRAWING_COLOR_STORAGE_KEY,
     DEFAULT_DRAWING_COLOR_ID,
+  );
+  const [drawingNoteShape, setDrawingNoteShape] = useLocalStorage<NoteShape>(
+    DRAWING_NOTE_SHAPE_STORAGE_KEY,
+    DEFAULT_NOTE_SHAPE,
   );
   const [drawingTool, setDrawingTool] = useState<DrawingTool | null>(null);
   const normalizedIndicatorPrefs = useMemo(
@@ -205,6 +213,8 @@ export function DashboardView() {
             onDrawingToolChange={setDrawingTool}
             drawingColor={drawingColor}
             onDrawingColorChange={setDrawingColor}
+            drawingNoteShape={getNoteShape(drawingNoteShape)}
+            onDrawingNoteShapeChange={setDrawingNoteShape}
             zoomed={zoomed}
             onToggleZoom={() => setZoomed(true)}
           />
@@ -244,6 +254,8 @@ export function DashboardView() {
           onDrawingToolChange={setDrawingTool}
           drawingColor={drawingColor}
           onDrawingColorChange={setDrawingColor}
+          drawingNoteShape={getNoteShape(drawingNoteShape)}
+          onDrawingNoteShapeChange={setDrawingNoteShape}
           onSelectSymbol={(symbol) => setParams({ symbol })}
           onExit={() => setZoomed(false)}
         />

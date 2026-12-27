@@ -25,9 +25,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   DRAWING_COLORS,
+  NOTE_SHAPES,
   getDrawingColor,
   type DrawingColorId,
   type DrawingTool,
+  type NoteShape,
 } from "@/lib/trading/drawings";
 import { cn } from "@/lib/utils";
 
@@ -74,16 +76,20 @@ const TOOL_OPTIONS: ToolOption[] = [
 export function DrawingMenu({
   tool,
   color,
+  noteShape,
   drawingCount,
   onToolChange,
   onColorChange,
+  onNoteShapeChange,
   onClear,
 }: {
   tool: DrawingTool | null;
   color: DrawingColorId;
+  noteShape: NoteShape;
   drawingCount: number;
   onToolChange: (tool: DrawingTool | null) => void;
   onColorChange: (color: DrawingColorId) => void;
+  onNoteShapeChange: (shape: NoteShape) => void;
   onClear: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -217,6 +223,53 @@ export function DrawingMenu({
                       aria-hidden="true"
                     />
                   ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <DropdownMenuSeparator />
+
+        <div className="px-2 py-1.5">
+          <p className="mb-1.5 text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+            Note shape
+          </p>
+          <div
+            className="grid grid-cols-3 gap-1.5"
+            role="group"
+            aria-label="Note box shape"
+          >
+            {NOTE_SHAPES.map((shape) => {
+              const active = noteShape === shape.id;
+              return (
+                <button
+                  key={shape.id}
+                  type="button"
+                  aria-label={`${shape.name} note shape`}
+                  aria-pressed={active}
+                  onClick={() => onNoteShapeChange(shape.id)}
+                  className={cn(
+                    "flex h-10 flex-col items-center justify-center gap-1 rounded-md border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "border-primary/60 bg-primary/15 text-foreground"
+                      : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "h-3.5 w-6 border-[1.5px] border-current",
+                      shape.id === "rectangle"
+                        ? "rounded-none"
+                        : shape.id === "pill"
+                          ? "rounded-full"
+                          : "rounded-[4px]",
+                    )}
+                  />
+                  <span className="text-[9px] font-bold leading-none">
+                    {shape.name}
+                  </span>
                 </button>
               );
             })}

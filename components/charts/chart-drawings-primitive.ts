@@ -12,8 +12,10 @@ import type {
 
 import {
   getDrawingColor,
+  getNoteShape,
   type ChartDrawing,
   type DrawingPoint,
+  type NoteShape,
 } from "@/lib/trading/drawings";
 
 export type DrawingTimeAxis = {
@@ -118,6 +120,7 @@ export type NoteLayout = {
   lines: string[];
   pinX: number;
   pinY: number;
+  padX: number;
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -129,6 +132,7 @@ export function noteLayoutAt(
   anchorY: number,
   text: string,
   bounds: DrawingBounds,
+  noteShape: NoteShape = "rounded",
 ): NoteLayout {
   const ctx = getMeasureContext();
   const lines = wrapNoteText(text);
@@ -136,10 +140,11 @@ export function noteLayoutAt(
     (widest, line) => Math.max(widest, measureTextWidth(line, ctx)),
     0,
   );
+  const padX = noteShape === "pill" ? NOTE_PAD_X + 6 : NOTE_PAD_X;
   const width = clamp(
-    maxLineWidth + NOTE_PAD_X * 2,
+    maxLineWidth + padX * 2,
     NOTE_MIN_WIDTH,
-    NOTE_MAX_WIDTH,
+    NOTE_MAX_WIDTH + (padX - NOTE_PAD_X) * 2,
   );
   const height = lines.length * NOTE_LINE_HEIGHT + NOTE_PAD_Y * 2;
 
@@ -162,7 +167,53 @@ export function noteLayoutAt(
     lines,
     pinX: anchorX,
     pinY: anchorY,
+    padX,
   };
+}
+
+function chartLogicalMetrics(
+  chart: IChartApi,
+): { origin: number; spacing: number } | null {
+  const timeScale = chart.timeScale();
+  if (timeScale.width() <= 0) {
+    return null;
+  }
+  const origin = timeScale.logicalToCoordinate(0 as Logical);
+  const next = timeScale.logicalToCoordinate(1 as Logical);
+  if (origin === null || next === null) {
+    return null;
+  }
+  const spacing = next - origin;
+  if (
+    !Number.isFinite(origin) ||
+    !Number.isFinite(spacing) ||
+    Math.abs(spacing) < 1e-9
+  ) {
+    return null;
+  }
+  return { origin, spacing };
+}
+
+export function logicalToChartX(
+  chart: IChartApi,
+  logical: number,
+): number | null {
+  const metrics = chartLogicalMetrics(chart);
+  if (!metrics) {
+    return null;
+  }
+  return metrics.origin + logical * metrics.spacing;
+}
+
+export function chartXToLogical(
+  chart: IChartApi,
+  x: number,
+): number | null {
+  const metrics = chartLogicalMetrics(chart);
+  if (!metrics) {
+    return null;
+  }
+  return (x - metrics.origin) / metrics.spacing;
 }
 
 export function timeToChartX(
@@ -182,7 +233,7 @@ export function timeToChartX(
   if (!Number.isFinite(logical)) {
     return null;
   }
-  return timeScale.logicalToCoordinate(logical as Logical);
+  return logicalToChartX(chart, logical);
 }
 
 export function chartXToTime(
@@ -190,9 +241,8 @@ export function chartXToTime(
   x: number,
   axis: DrawingTimeAxis,
 ): number | null {
-  const timeScale = chart.timeScale();
   if (axis.firstTime > 0 && axis.intervalSec > 0) {
-    const logical = timeScale.coordinateToLogical(x);
+    const logical = chartXToLogical(chart, x);
     if (logical !== null) {
       const time = axis.firstTime + logical * axis.intervalSec;
       if (Number.isFinite(time)) {
@@ -200,7 +250,7 @@ export function chartXToTime(
       }
     }
   }
-  const direct = timeScale.coordinateToTime(x);
+  const direct = chart.timeScale().coordinateToTime(x);
   return typeof direct === "number" ? direct : null;
 }
 
@@ -348,7 +398,13 @@ function hitTestDrawingBody(
     if (!screen) {
       return false;
     }
-    const layout = noteLayoutAt(screen.x, screen.y, drawing.text ?? "", bounds);
+    const layout = noteLayoutAt(
+      screen.x,
+      screen.y,
+      drawing.text ?? "",
+      bounds,
+      getNoteShape(drawing.noteShape),
+    );
     if (
       x >= layout.x - 2 &&
       x <= layout.x + layout.width + 2 &&
@@ -507,6 +563,86 @@ function nearestPointOnRect(
     x: clamp(px, x, x + width),
     y: clamp(py, y, y + height),
   };
+}
+
+function nearestPointOnRoundedRect(
+  px: number,
+  py: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): ScreenPoint {
+  const r = Math.min(Math.max(radius, 0), width / 2, height / 2);
+  if (r <= 0.01) {
+    return nearestPointOnRect(px, py, x, y, width, height);
+  }
+  const left = x + r;
+  const right = x + width - r;
+  const top = y + r;
+  const bottom = y + height - r;
+  let centerX: number;
+  let centerY: number;
+  if (px < left && py < top) {
+    centerX = left;
+    centerY = top;
+  } else if (px > right && py < top) {
+    centerX = right;
+    centerY = top;
+  } else if (px < left && py > bottom) {
+    centerX = left;
+    centerY = bottom;
+  } else if (px > right && py > bottom) {
+    centerX = right;
+    centerY = bottom;
+  } else {
+    return nearestPointOnRect(px, py, x, y, width, height);
+  }
+  const dx = px - centerX;
+  const dy = py - centerY;
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-6) {
+    return { x: centerX, y: centerY };
+  }
+  return {
+    x: centerX + (dx / length) * r,
+    y: centerY + (dy / length) * r,
+  };
+}
+
+function noteShapeRadius(
+  shape: NoteShape,
+  width: number,
+  height: number,
+): number {
+  if (shape === "rectangle") {
+    return 0;
+  }
+  if (shape === "pill") {
+    return Math.min(width, height) / 2;
+  }
+  return 7;
+}
+
+function noteShapePath(
+  ctx: CanvasRenderingContext2D,
+  layout: NoteLayout,
+  shape: NoteShape,
+) {
+  if (shape === "rectangle") {
+    ctx.beginPath();
+    ctx.rect(layout.x, layout.y, layout.width, layout.height);
+    return;
+  }
+  roundedRectPath(
+    ctx,
+    layout.x,
+    layout.y,
+    layout.width,
+    layout.height,
+    noteShapeRadius(shape, layout.width, layout.height),
+  );
 }
 
 type PrimitiveState = {
@@ -682,19 +818,22 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
         ctx.restore();
         return;
       }
+      const noteShape = getNoteShape(drawing.noteShape);
       const layout = noteLayoutAt(
         screen.x,
         screen.y,
         drawing.text ?? "",
         bounds,
+        noteShape,
       );
-      const attach = nearestPointOnRect(
+      const attach = nearestPointOnRoundedRect(
         layout.pinX,
         layout.pinY,
         layout.x,
         layout.y,
         layout.width,
         layout.height,
+        noteShapeRadius(noteShape, layout.width, layout.height),
       );
 
       ctx.lineWidth = selected ? 2 : 1.5;
@@ -716,14 +855,7 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
         : "rgba(13, 18, 30, 0.95)";
       ctx.strokeStyle = color;
       ctx.lineWidth = selected ? 2 : 1.5;
-      roundedRectPath(
-        ctx,
-        layout.x,
-        layout.y,
-        layout.width,
-        layout.height,
-        7,
-      );
+      noteShapePath(ctx, layout, noteShape);
       ctx.fill();
       ctx.stroke();
 
@@ -734,7 +866,7 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
       layout.lines.forEach((line, index) => {
         ctx.fillText(
           line,
-          layout.x + NOTE_PAD_X,
+          layout.x + layout.padX,
           layout.y + NOTE_PAD_Y + NOTE_LINE_HEIGHT * index + NOTE_LINE_HEIGHT / 2,
         );
       });

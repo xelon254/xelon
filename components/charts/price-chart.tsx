@@ -24,6 +24,7 @@ import type { Candle } from "@/lib/mock/ohlc";
 import type { CandlePalette } from "@/lib/trading/chart-palette";
 import {
   DEFAULT_DRAWING_COLOR_ID,
+  DEFAULT_NOTE_SHAPE,
   MAX_DRAWINGS_PER_SYMBOL,
   MAX_NOTE_LENGTH,
   makeDrawingId,
@@ -31,6 +32,7 @@ import {
   type DrawingColorId,
   type DrawingPoint,
   type DrawingTool,
+  type NoteShape,
 } from "@/lib/trading/drawings";
 import {
   computeIndicators,
@@ -100,6 +102,7 @@ type PriceChartProps = {
   drawings?: ChartDrawing[];
   drawingTool?: DrawingTool | null;
   drawingColor?: DrawingColorId;
+  drawingNoteShape?: NoteShape;
   /** Changing this resets in-progress drawing state (e.g. symbol switch). */
   drawingScope?: string;
   onDrawingsChange?: (next: ChartDrawing[]) => void;
@@ -110,6 +113,7 @@ type PendingNoteState = {
   point: DrawingPoint;
   left: number;
   top: number;
+  noteShape: NoteShape;
 };
 
 type DraftDrawingState = {
@@ -345,6 +349,7 @@ export function PriceChart({
   drawings = NO_DRAWINGS,
   drawingTool = null,
   drawingColor = DEFAULT_DRAWING_COLOR_ID,
+  drawingNoteShape = DEFAULT_NOTE_SHAPE,
   drawingScope,
   onDrawingsChange,
   onDrawingToolChange,
@@ -370,6 +375,7 @@ export function PriceChart({
   const drawingsRef = useRef(drawings);
   const drawingToolRef = useRef(drawingTool);
   const drawingColorRef = useRef(drawingColor);
+  const drawingNoteShapeRef = useRef(drawingNoteShape);
   const onDrawingsChangeRef = useRef(onDrawingsChange);
   const onDrawingToolChangeRef = useRef(onDrawingToolChange);
   const selectedDrawingIdRef = useRef<string | null>(null);
@@ -443,6 +449,7 @@ export function PriceChart({
   drawingsRef.current = drawings;
   drawingToolRef.current = drawingTool;
   drawingColorRef.current = drawingColor;
+  drawingNoteShapeRef.current = drawingNoteShape;
   onDrawingsChangeRef.current = onDrawingsChange;
   onDrawingToolChangeRef.current = onDrawingToolChange;
 
@@ -505,6 +512,7 @@ export function PriceChart({
       points: [{ ...pending.point }],
       color: drawingColorRef.current,
       text,
+      noteShape: pending.noteShape,
     };
     closePendingNote();
     commitDrawings([...drawingsRef.current, drawing]);
@@ -820,7 +828,12 @@ export function PriceChart({
         Math.max(localY - 16, 8),
         Math.max(container!.clientHeight - 136, 8),
       );
-      const pending: PendingNoteState = { point: { ...point }, left, top };
+      const pending: PendingNoteState = {
+        point: { ...point },
+        left,
+        top,
+        noteShape: drawingNoteShapeRef.current,
+      };
       pendingNoteRef.current = pending;
       setPendingNote(pending);
       setNoteText("");
