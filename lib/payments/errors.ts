@@ -2,7 +2,7 @@ export type PaymentErrorCode =
   | "VALIDATION_ERROR"
   | "CONFIGURATION_ERROR"
   | "IDEMPOTENCY_CONFLICT"
-  | "DARAJA_ERROR"
+  | "PAYHERO_ERROR"
   | "NOT_FOUND"
   | "PAYMENT_NOT_READY"
   | "RATE_LIMITED"
@@ -44,7 +44,7 @@ export class PaymentConfigurationError extends PaymentError {
   }
 }
 
-export type DarajaApiErrorOptions = {
+export type PayHeroApiErrorOptions = {
   httpStatus?: number;
   providerStatus?: number;
   errorCode?: string;
@@ -54,14 +54,14 @@ export type DarajaApiErrorOptions = {
   details?: Record<string, unknown>;
 };
 
-export class DarajaApiError extends PaymentError {
+export class PayHeroApiError extends PaymentError {
   readonly providerStatus: number | null;
   readonly errorCode: string | null;
   readonly errorMessage: string | null;
   readonly ambiguous: boolean;
 
-  constructor(message: string, options: DarajaApiErrorOptions = {}) {
-    super("DARAJA_ERROR", options.httpStatus ?? 502, message, {
+  constructor(message: string, options: PayHeroApiErrorOptions = {}) {
+    super("PAYHERO_ERROR", options.httpStatus ?? 502, message, {
       retryable: options.retryable ?? false,
       details: {
         ...(options.errorCode ? { providerCode: options.errorCode } : {}),
@@ -69,7 +69,7 @@ export class DarajaApiError extends PaymentError {
         ...(options.details ?? {}),
       },
     });
-    this.name = "DarajaApiError";
+    this.name = "PayHeroApiError";
     this.providerStatus = options.providerStatus ?? null;
     this.errorCode = options.errorCode ?? null;
     this.errorMessage = options.errorMessage ?? null;

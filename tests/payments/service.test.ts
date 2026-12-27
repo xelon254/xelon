@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { PaymentService } from "../../lib/payments/service";
-import { DarajaApiError, PaymentError } from "../../lib/payments/errors";
+import { PayHeroApiError, PaymentError } from "../../lib/payments/errors";
 import {
-  FakeDarajaGateway,
+  FakePayHeroGateway,
   InMemoryPaymentRepository,
+  makeEmptyRefsSuccessCallback,
   makeFailureCallback,
   makeServiceDeps,
   makeSuccessCallback,
@@ -25,8 +26,8 @@ function setup(overrides: Parameters<typeof makeServiceDeps>[0] = {}) {
 }
 
 describe("initiateStkPush", () => {
-  it("creates a PENDING payment, calls Daraja, and attaches the Daraja IDs", async () => {
-    const { service, repository, daraja } = setup();
+  it("creates a PENDING payment, calls PayHero, and attaches the provider reference", async () => {
+    const { service, repository, payhero } = setup();
 
     const result = await service.initiateStkPush(VALID_REQUEST, {
       requestId: "req-1",
@@ -34,16 +35,15 @@ describe("initiateStkPush", () => {
 
     expect(result.replayed).toBe(false);
     expect(result.payment.status).toBe("PENDING");
-    expect(result.payment.merchantRequestId).toBe("MERCHANT-1");
-    expect(result.payment.checkoutRequestId).toBe("CHECKOUT-1");
+    expect(result.payment.externalReference).toMatch(/^xel_[0-9a-f]{32}$/);
+    expect(result.payment.providerReference).toBe("PH-1");
     expect(result.payment.phone).toBe("254712345678");
     expect(result.payment.amount).toBe(100);
-    expect(daraja.stkPushCalls).toEqual([
+    expect(payhero.stkPushCalls).toEqual([
       {
         phone: "254712345678",
         amount: 100,
-        accountRef: "INV-001",
-        description: "Xelon deposit",
+        externalReference: result.payment.externalReference,
       },
     ]);
     expect(repository.payments.size).toBe(1);
@@ -53,7 +53,7 @@ describe("initiateStkPush", () => {
   });
 
   it("replays the existing payment for the same key and payload", async () => {
-    const { service, repository, daraja } = setup();
+    const { service, repository, payhero } = setup();
 
     const first = await service.initiateStkPush(VALID_REQUEST);
     const second = await service.initiateStkPush({
@@ -63,13 +63,16 @@ describe("initiateStkPush", () => {
 
     expect(second.replayed).toBe(true);
     expect(second.payment.id).toBe(first.payment.id);
-    expect(second.payment.checkoutRequestId).toBe("CHECKOUT-1");
-    expect(daraja.stkPushCalls).toHaveLength(1);
+    expect(second.payment.externalReference).toBe(
+      first.payment.externalReference,
+    );
+    expect(second.payment.providerReference).toBe("PH-1");
+    expect(payhero.stkPushCalls).toHaveLength(1);
     expect(repository.payments.size).toBe(1);
   });
 
   it("returns 409 for the same key with a different payload", async () => {
-    const { service, repository, daraja } = setup();
+    const { service, repository, payhero } = setup();
 
     await service.initiateStkPush(VALID_REQUEST);
 
@@ -79,20 +82,24 @@ describe("initiateStkPush", () => {
       code: "IDEMPOTENCY_CONFLICT",
       httpStatus: 409,
     });
-    expect(daraja.stkPushCalls).toHaveLength(1);
+    expect(payhero.stkPushCalls).toHaveLength(1);
     expect(repository.payments.size).toBe(1);
   });
 
-  it("marks the payment FAILED and rethrows when Daraja rejects the STK Push", async () => {
-    const failing = new FakeDarajaGateway({
+  it("marks the payment FAILED when PayHero definitively rejects the STK Push", async () => {
+    const failing = new FakePayHeroGateway({
       stkPush: async () => {
-        throw new DarajaApiError(
-          "Daraja rejected the STK Push request (HTTP 400): Bad Request - Invalid PhoneNumber",
-          { providerStatus: 400, errorCode: "400.002.02" },
+        throw new PayHeroApiError(
+          "PayHero rejected the STK Push request (HTTP 400): Invalid PhoneNumber",
+          {
+            providerStatus: 400,
+            errorCode: "invalid_phone",
+            errorMessage: "Invalid PhoneNumber",
+          },
         );
       },
     });
-    const { service, repository } = setup({ daraja: failing });
+    const { service, repository } = setup({ payhero: failing });
 
     await expect(service.initiateStkPush(VALID_REQUEST)).rejects.toBeInstanceOf(
       PaymentError,
@@ -101,52 +108,109 @@ describe("initiateStkPush", () => {
     const payment = [...repository.payments.values()][0];
     expect(payment.status).toBe("FAILED");
     expect(payment.resultDesc).toContain("Invalid PhoneNumber");
-    expect(payment.checkoutRequestId).toBeNull();
+    expect(payment.providerReference).toBeNull();
   });
 
-  it("does not retry STK Push after an ambiguous network failure", async () => {
+  it("leaves an ambiguous STK Push PENDING without retrying", async () => {
     let calls = 0;
-    const flaky = new FakeDarajaGateway({
+    const flaky = new FakePayHeroGateway({
       stkPush: async () => {
         calls += 1;
-        throw new DarajaApiError("timed out", {
+        throw new PayHeroApiError(
+          "PayHero STK Push request timed out; no automatic retry was attempted.",
+          {
+            httpStatus: 504,
+            errorCode: "TIMEOUT",
+            retryable: true,
+            ambiguous: true,
+          },
+        );
+      },
+    });
+    const repository = new InMemoryPaymentRepository();
+    const { service } = setup({ payhero: flaky, repository });
+
+    await expect(service.initiateStkPush(VALID_REQUEST)).rejects.toMatchObject({
+      code: "PAYHERO_ERROR",
+    });
+    expect(calls).toBe(1);
+    const payment = [...repository.payments.values()][0];
+    expect(payment.status).toBe("PENDING");
+    expect(payment.providerReference).toBeNull();
+  });
+
+  it("still credits an ambiguous payment when a success callback arrives later", async () => {
+    const flaky = new FakePayHeroGateway({
+      stkPush: async () => {
+        throw new PayHeroApiError("Network error", {
           httpStatus: 504,
-          errorCode: "TIMEOUT",
+          errorCode: "NETWORK_ERROR",
           retryable: true,
           ambiguous: true,
         });
       },
     });
-    const { service } = setup({ daraja: flaky });
+    const repository = new InMemoryPaymentRepository();
+    const { service } = setup({ payhero: flaky, repository });
 
-    await expect(service.initiateStkPush(VALID_REQUEST)).rejects.toMatchObject({
-      code: "DARAJA_ERROR",
-    });
-    expect(calls).toBe(1);
+    await expect(service.initiateStkPush(VALID_REQUEST)).rejects.toBeInstanceOf(
+      PayHeroApiError,
+    );
+    const payment = [...repository.payments.values()][0];
+    repository.addIntent({ invoiceId: "INV-001", amount: 100 });
+
+    const callback = await service.handleCallback(
+      makeSuccessCallback({
+        externalReference: payment.externalReference ?? "",
+        amount: 100,
+        receipt: "QGH7AMBIG01",
+      }),
+    );
+
+    expect(callback.outcome).toBe("success");
+    expect(callback.payment?.status).toBe("SUCCESS");
+    expect(callback.payment?.providerReference).toBeNull();
+    expect(repository.creditCalls).toHaveLength(1);
   });
 
-  it("validates input before touching the repository or Daraja", async () => {
-    const { service, repository, daraja } = setup();
+  it("treats a PayHero response missing its reference as ambiguous", async () => {
+    const missing = new FakePayHeroGateway({
+      stkPush: async () => ({ reference: "  ", status: "QUEUED" }),
+    });
+    const repository = new InMemoryPaymentRepository();
+    const { service } = setup({ payhero: missing, repository });
+
+    await expect(service.initiateStkPush(VALID_REQUEST)).rejects.toMatchObject({
+      code: "PAYHERO_ERROR",
+      details: { ambiguous: true },
+    });
+    const payment = [...repository.payments.values()][0];
+    expect(payment.status).toBe("PENDING");
+    expect(payment.providerReference).toBeNull();
+  });
+
+  it("validates input before touching the repository or PayHero", async () => {
+    const { service, repository, payhero } = setup();
 
     await expect(
       service.initiateStkPush({ ...VALID_REQUEST, phone: "123" }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", httpStatus: 400 });
     expect(repository.payments.size).toBe(0);
-    expect(daraja.stkPushCalls).toHaveLength(0);
+    expect(payhero.stkPushCalls).toHaveLength(0);
   });
 });
 
 describe("handleCallback", () => {
   async function initiate(repository?: InMemoryPaymentRepository) {
     const repo = repository ?? new InMemoryPaymentRepository();
-    const { service, daraja } = setup({ repository: repo });
+    const { service, payhero } = setup({ repository: repo });
     const result = await service.initiateStkPush(VALID_REQUEST);
     const intent = repo.addIntent({
       invoiceId: "INV-001",
-      checkoutRequestId: result.payment.checkoutRequestId,
+      providerReference: result.payment.providerReference,
       amount: 100,
     });
-    return { service, repository: repo, daraja, payment: result.payment, intent };
+    return { service, repository: repo, payhero, payment: result.payment, intent };
   }
 
   it("stores the receipt and marks a successful callback SUCCESS, crediting once", async () => {
@@ -154,8 +218,7 @@ describe("handleCallback", () => {
 
     const result = await service.handleCallback(
       makeSuccessCallback({
-        merchantRequestId: payment.merchantRequestId ?? "",
-        checkoutRequestId: payment.checkoutRequestId ?? "",
+        externalReference: payment.externalReference ?? "",
         amount: 100,
         receipt: "QGH7TEST01",
       }),
@@ -165,7 +228,6 @@ describe("handleCallback", () => {
     expect(result.duplicate).toBe(false);
     expect(result.payment?.status).toBe("SUCCESS");
     expect(result.payment?.mpesaReceipt).toBe("QGH7TEST01");
-    expect(result.payment?.resultCode).toBe(0);
     expect(result.payment?.rawCallback).not.toBeNull();
     expect(intent.status).toBe("completed");
     expect(intent.receipt).toBe("QGH7TEST01");
@@ -175,6 +237,10 @@ describe("handleCallback", () => {
       amount: 100 / 129,
     });
     expect(repository.callbackEvents).toHaveLength(1);
+    expect(repository.callbackEvents[0].externalReference).toBe(
+      payment.externalReference,
+    );
+    expect(repository.callbackEvents[0].providerReference).toBe("QGH7TEST01");
     expect(repository.callbackEvents[0].processedAt).not.toBeNull();
   });
 
@@ -183,44 +249,28 @@ describe("handleCallback", () => {
 
     const result = await service.handleCallback(
       makeFailureCallback({
-        merchantRequestId: payment.merchantRequestId ?? "",
-        checkoutRequestId: payment.checkoutRequestId ?? "",
-        resultCode: 1,
-        resultDesc: "The balance is not sufficient to complete the transaction.",
+        externalReference: payment.externalReference ?? "",
+        amount: 100,
       }),
     );
 
     expect(result.outcome).toBe("failed");
     expect(result.payment?.status).toBe("FAILED");
-    expect(result.payment?.resultCode).toBe(1);
-    expect(result.payment?.resultDesc).toContain("not sufficient");
+    expect(result.payment?.resultDesc).toBe("Payment was not completed.");
+    expect(result.payment?.mpesaReceipt).toBeNull();
     expect(intent.status).toBe("failed");
     expect(repository.creditCalls).toHaveLength(0);
     expect(repository.markDepositFailedCalls).toHaveLength(1);
-    expect(repository.markDepositFailedCalls[0].accountRef).toBe("INV-001");
-  });
-
-  it("maps ResultCode 1032 to CANCELLED", async () => {
-    const { service, payment, intent } = await initiate();
-
-    const result = await service.handleCallback(
-      makeFailureCallback({
-        merchantRequestId: payment.merchantRequestId ?? "",
-        checkoutRequestId: payment.checkoutRequestId ?? "",
-        resultCode: 1032,
-      }),
-    );
-
-    expect(result.outcome).toBe("cancelled");
-    expect(result.payment?.status).toBe("CANCELLED");
-    expect(intent.status).toBe("failed");
+    expect(repository.markDepositFailedCalls[0]).toMatchObject({
+      providerReference: "PH-1",
+      accountRef: "INV-001",
+    });
   });
 
   it("does not double-credit or reprocess a duplicate callback", async () => {
     const { service, repository, payment } = await initiate();
     const payload = makeSuccessCallback({
-      merchantRequestId: payment.merchantRequestId ?? "",
-      checkoutRequestId: payment.checkoutRequestId ?? "",
+      externalReference: payment.externalReference ?? "",
       amount: 100,
       receipt: "QGH7TEST01",
     });
@@ -246,8 +296,7 @@ describe("handleCallback", () => {
 
     const result = await service.handleCallback(
       makeSuccessCallback({
-        merchantRequestId: payment.merchantRequestId ?? "",
-        checkoutRequestId: payment.checkoutRequestId ?? "",
+        externalReference: payment.externalReference ?? "",
         amount: 50,
         receipt: "QGH7TEST02",
       }),
@@ -256,48 +305,57 @@ describe("handleCallback", () => {
     expect(result.outcome).toBe("failed");
     expect(result.payment?.status).toBe("FAILED");
     expect(result.payment?.mpesaReceipt).toBeNull();
+    expect(result.payment?.resultDesc).toContain("Amount mismatch");
     expect(intent.status).toBe("failed");
     expect(repository.creditCalls).toHaveLength(0);
   });
 
-  it("rejects a callback with a mismatched MerchantRequestID", async () => {
+  it("rejects a success callback with empty transaction references", async () => {
     const { service, repository, payment, intent } = await initiate();
 
     const result = await service.handleCallback(
-      makeSuccessCallback({
-        merchantRequestId: "SOME-OTHER-MERCHANT",
-        checkoutRequestId: payment.checkoutRequestId ?? "",
+      makeEmptyRefsSuccessCallback({
+        externalReference: payment.externalReference ?? "",
         amount: 100,
       }),
     );
 
-    expect(result.outcome).toBe("ignored");
-    expect(result.payment?.status).toBe("PENDING");
-    expect(intent.status).toBe("pending");
+    expect(result.outcome).toBe("failed");
+    expect(result.payment?.status).toBe("FAILED");
+    expect(result.payment?.mpesaReceipt).toBeNull();
+    expect(result.payment?.resultDesc).toContain("receipt");
+    expect(intent.status).toBe("failed");
     expect(repository.creditCalls).toHaveLength(0);
   });
 
-  it("records unknown CheckoutRequestIDs without failing", async () => {
+  it("records unknown external references without charging or failing", async () => {
     const { service, repository } = await initiate();
 
     const result = await service.handleCallback(
       makeSuccessCallback({
-        merchantRequestId: "MERCHANT-X",
-        checkoutRequestId: "CHECKOUT-UNKNOWN",
+        externalReference: "xel_unknown",
         amount: 100,
       }),
     );
 
-    expect(result.outcome).toBe("unknown_checkout");
+    expect(result.outcome).toBe("unknown_reference");
     expect(repository.callbackEvents).toHaveLength(1);
     expect(repository.callbackEvents[0].paymentId).toBeNull();
+    expect(repository.callbackEvents[0].externalReference).toBe("xel_unknown");
     expect(repository.callbackEvents[0].processedAt).not.toBeNull();
+    expect(repository.creditCalls).toHaveLength(0);
   });
 
   it("rejects malformed callback payloads", async () => {
     const { service } = await initiate();
 
-    await expect(service.handleCallback({ Body: {} })).rejects.toMatchObject({
+    await expect(
+      service.handleCallback({ status: true, response: {} }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      httpStatus: 400,
+    });
+    await expect(service.handleCallback({})).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
       httpStatus: 400,
     });
@@ -305,44 +363,45 @@ describe("handleCallback", () => {
 });
 
 describe("reconciliation", () => {
-  it("queries Daraja and completes a payment whose callback was missed", async () => {
-    const query = new FakeDarajaGateway({
-      stkQuery: async () => ({
+  it("queries PayHero and completes a payment whose callback was missed", async () => {
+    const query = new FakePayHeroGateway({
+      status: async () => ({
         state: "SUCCESS",
-        resultCode: 0,
-        resultDesc: "The process has been successfully completed.",
-        receipt: null,
+        resultDesc: "Payment completed.",
+        receipt: "QGH7RECON1",
+        amount: 100,
+        externalReference: null,
       }),
     });
     const repository = new InMemoryPaymentRepository();
-    const { service } = setup({ repository, daraja: query });
+    const { service } = setup({ repository, payhero: query });
     const started = await service.initiateStkPush(VALID_REQUEST);
     const intent = repository.addIntent({
       invoiceId: "INV-001",
-      checkoutRequestId: started.payment.checkoutRequestId,
+      providerReference: started.payment.providerReference,
       amount: 100,
     });
 
     const result = await service.reconcilePayment(started.payment.id);
 
-    expect(query.stkQueryCalls).toEqual(["CHECKOUT-1"]);
+    expect(query.statusCalls).toEqual(["PH-1"]);
     expect(result.changed).toBe(true);
     expect(result.queryState).toBe("SUCCESS");
     expect(result.payment.status).toBe("SUCCESS");
-    expect(result.payment.mpesaReceipt).toBeNull();
+    expect(result.payment.mpesaReceipt).toBe("QGH7RECON1");
     expect(intent.status).toBe("completed");
     expect(repository.creditCalls).toHaveLength(1);
   });
 
-  it("keeps a payment PENDING while Daraja reports it is still processing", async () => {
-    const query = new FakeDarajaGateway({
-      stkQuery: async () => ({ state: "PENDING" }),
+  it("keeps a payment PENDING while PayHero reports it is still processing", async () => {
+    const query = new FakePayHeroGateway({
+      status: async () => ({ state: "PENDING" }),
     });
-    const { service, repository } = setup({ daraja: query });
+    const { service, repository } = setup({ payhero: query });
     const started = await service.initiateStkPush(VALID_REQUEST);
     repository.addIntent({
       invoiceId: "INV-001",
-      checkoutRequestId: started.payment.checkoutRequestId,
+      providerReference: started.payment.providerReference,
       amount: 100,
     });
 
@@ -355,19 +414,18 @@ describe("reconciliation", () => {
   });
 
   it("marks a reconciled failure FAILED and fails the deposit intent", async () => {
-    const query = new FakeDarajaGateway({
-      stkQuery: async () => ({
+    const query = new FakePayHeroGateway({
+      status: async () => ({
         state: "FAILED",
-        resultCode: 1,
-        resultDesc: "The balance is not sufficient.",
+        resultDesc: "Payment was not completed.",
       }),
     });
     const repository = new InMemoryPaymentRepository();
-    const { service } = setup({ repository, daraja: query });
+    const { service } = setup({ repository, payhero: query });
     const started = await service.initiateStkPush(VALID_REQUEST);
     const intent = repository.addIntent({
       invoiceId: "INV-001",
-      checkoutRequestId: started.payment.checkoutRequestId,
+      providerReference: started.payment.providerReference,
       amount: 100,
     });
 
@@ -376,49 +434,107 @@ describe("reconciliation", () => {
     expect(result.changed).toBe(true);
     expect(result.queryState).toBe("FAILED");
     expect(result.payment.status).toBe("FAILED");
+    expect(result.payment.resultDesc).toBe("Payment was not completed.");
     expect(intent.status).toBe("failed");
     expect(repository.creditCalls).toHaveLength(0);
   });
 
-  it("returns a terminal payment without calling Daraja", async () => {
-    const query = new FakeDarajaGateway();
-    const { service, repository } = setup({ daraja: query });
-    const started = await service.initiateStkPush(VALID_REQUEST);
-    await service.handleCallback(
-      makeSuccessCallback({
-        merchantRequestId: started.payment.merchantRequestId ?? "",
-        checkoutRequestId: started.payment.checkoutRequestId ?? "",
-        amount: 100,
+  it("rejects a status amount that does not match the payment", async () => {
+    const query = new FakePayHeroGateway({
+      status: async () => ({
+        state: "SUCCESS",
+        resultDesc: "Payment completed.",
+        receipt: "QGH7RECON2",
+        amount: 50,
+        externalReference: null,
       }),
-    );
-    repository.addIntent({
+    });
+    const repository = new InMemoryPaymentRepository();
+    const { service } = setup({ repository, payhero: query });
+    const started = await service.initiateStkPush(VALID_REQUEST);
+    const intent = repository.addIntent({
       invoiceId: "INV-001",
-      checkoutRequestId: started.payment.checkoutRequestId,
+      providerReference: started.payment.providerReference,
       amount: 100,
     });
 
     const result = await service.reconcilePayment(started.payment.id);
 
-    expect(result.changed).toBe(false);
-    expect(result.queryState).toBe("TERMINAL");
-    expect(query.stkQueryCalls).toHaveLength(0);
+    expect(result.changed).toBe(true);
+    expect(result.queryState).toBe("FAILED");
+    expect(result.payment.status).toBe("FAILED");
+    expect(result.payment.resultDesc).toContain("Amount mismatch");
+    expect(intent.status).toBe("failed");
+    expect(repository.creditCalls).toHaveLength(0);
   });
 
-  it("fills a late receipt without crediting again", async () => {
-    const query = new FakeDarajaGateway({
-      stkQuery: async () => ({
+  it("rejects a status response with a different external reference", async () => {
+    const query = new FakePayHeroGateway({
+      status: async () => ({
         state: "SUCCESS",
-        resultCode: 0,
-        resultDesc: "Success",
-        receipt: null,
+        resultDesc: "Payment completed.",
+        receipt: "QGH7RECON3",
+        amount: 100,
+        externalReference: "xel_someone_else",
       }),
     });
     const repository = new InMemoryPaymentRepository();
-    const { service } = setup({ repository, daraja: query });
+    const { service } = setup({ repository, payhero: query });
+    const started = await service.initiateStkPush(VALID_REQUEST);
+    repository.addIntent({
+      invoiceId: "INV-001",
+      providerReference: started.payment.providerReference,
+      amount: 100,
+    });
+
+    await expect(
+      service.reconcilePayment(started.payment.id),
+    ).rejects.toMatchObject({ code: "PAYHERO_ERROR" });
+    expect(
+      (await repository.getPayment(started.payment.id))?.status,
+    ).toBe("PENDING");
+    expect(repository.creditCalls).toHaveLength(0);
+  });
+
+  it("returns a terminal payment without calling PayHero", async () => {
+    const query = new FakePayHeroGateway();
+    const { service, repository } = setup({ payhero: query });
+    const started = await service.initiateStkPush(VALID_REQUEST);
+    repository.addIntent({
+      invoiceId: "INV-001",
+      providerReference: started.payment.providerReference,
+      amount: 100,
+    });
+    await service.handleCallback(
+      makeSuccessCallback({
+        externalReference: started.payment.externalReference ?? "",
+        amount: 100,
+      }),
+    );
+
+    const result = await service.reconcilePayment(started.payment.id);
+
+    expect(result.changed).toBe(false);
+    expect(result.queryState).toBe("TERMINAL");
+    expect(query.statusCalls).toHaveLength(0);
+  });
+
+  it("fills a late receipt without crediting again", async () => {
+    const query = new FakePayHeroGateway({
+      status: async () => ({
+        state: "SUCCESS",
+        resultDesc: "Success",
+        receipt: null,
+        amount: 100,
+        externalReference: null,
+      }),
+    });
+    const repository = new InMemoryPaymentRepository();
+    const { service } = setup({ repository, payhero: query });
     const started = await service.initiateStkPush(VALID_REQUEST);
     const intent = repository.addIntent({
       invoiceId: "INV-001",
-      checkoutRequestId: started.payment.checkoutRequestId,
+      providerReference: started.payment.providerReference,
       amount: 100,
     });
 
@@ -427,8 +543,7 @@ describe("reconciliation", () => {
 
     const late = await service.handleCallback(
       makeSuccessCallback({
-        merchantRequestId: started.payment.merchantRequestId ?? "",
-        checkoutRequestId: started.payment.checkoutRequestId ?? "",
+        externalReference: started.payment.externalReference ?? "",
         amount: 100,
         receipt: "QGH7LATE01",
       }),
@@ -440,23 +555,52 @@ describe("reconciliation", () => {
     expect(repository.creditCalls).toHaveLength(1);
   });
 
+  it("reconciles by provider reference", async () => {
+    const query = new FakePayHeroGateway({
+      status: async () => ({
+        state: "SUCCESS",
+        resultDesc: "Success",
+        receipt: "QGH7BYREF1",
+        amount: 100,
+        externalReference: null,
+      }),
+    });
+    const repository = new InMemoryPaymentRepository();
+    const { service } = setup({ repository, payhero: query });
+    const started = await service.initiateStkPush(VALID_REQUEST);
+    repository.addIntent({
+      invoiceId: "INV-001",
+      providerReference: started.payment.providerReference,
+      amount: 100,
+    });
+
+    const result = await service.reconcileByProviderReference("PH-1");
+
+    expect(result?.payment.status).toBe("SUCCESS");
+    expect(result?.payment.mpesaReceipt).toBe("QGH7BYREF1");
+    await expect(
+      service.reconcileByProviderReference("UNKNOWN"),
+    ).resolves.toBeNull();
+  });
+
   it("sweeps only PENDING payments older than CALLBACK_TIMEOUT_SECONDS", async () => {
     let now = Date.parse("2026-12-27T12:00:00Z");
-    const query = new FakeDarajaGateway({
-      stkQuery: async (checkoutRequestId) =>
-        checkoutRequestId === "CHECKOUT-1"
+    const query = new FakePayHeroGateway({
+      status: async (reference) =>
+        reference === "PH-1"
           ? {
               state: "SUCCESS",
-              resultCode: 0,
               resultDesc: "Success",
-              receipt: null,
+              receipt: "QGH7SWEEP1",
+              amount: 100,
+              externalReference: null,
             }
           : { state: "PENDING" },
     });
     const repository = new InMemoryPaymentRepository();
     const { service } = setup({
       repository,
-      daraja: query,
+      payhero: query,
       clock: () => now,
       config: { callbackTimeoutSeconds: 60 },
     });
@@ -468,7 +612,7 @@ describe("reconciliation", () => {
     });
     repository.addIntent({
       invoiceId: "INV-OLD",
-      checkoutRequestId: old.payment.checkoutRequestId,
+      providerReference: old.payment.providerReference,
       amount: 100,
     });
 
@@ -480,7 +624,7 @@ describe("reconciliation", () => {
     });
     repository.addIntent({
       invoiceId: "INV-FRESH",
-      checkoutRequestId: fresh.payment.checkoutRequestId,
+      providerReference: fresh.payment.providerReference,
       amount: 100,
     });
 
@@ -494,7 +638,7 @@ describe("reconciliation", () => {
       errors: 0,
       timeoutSeconds: 60,
     });
-    expect(query.stkQueryCalls).toEqual(["CHECKOUT-1"]);
+    expect(query.statusCalls).toEqual(["PH-1"]);
     expect(
       (await repository.getPayment(old.payment.id))?.status,
     ).toBe("SUCCESS");
@@ -504,14 +648,15 @@ describe("reconciliation", () => {
     expect(repository.creditCalls).toHaveLength(1);
   });
 
-  it("skips old PENDING payments that never received a CheckoutRequestID", async () => {
+  it("skips old PENDING payments that never received a PayHero reference", async () => {
     const repository = new InMemoryPaymentRepository();
     const { service } = setup({ repository });
     await repository.createPayment({
       userId: null,
+      externalReference: "xel_no_reference",
       phone: "254712345678",
       amount: 100,
-      accountRef: "INV-NO-ID",
+      accountRef: "INV-NO-REF",
       description: "Xelon deposit",
       createdAt: new Date(Date.now() - 10 * 60_000).toISOString(),
     });
@@ -525,9 +670,9 @@ describe("reconciliation", () => {
 
   it("counts per-payment query errors without aborting the sweep", async () => {
     let now = Date.parse("2026-12-27T12:00:00Z");
-    const query = new FakeDarajaGateway({
-      stkQuery: async () => {
-        throw new DarajaApiError("Daraja unavailable", {
+    const query = new FakePayHeroGateway({
+      status: async () => {
+        throw new PayHeroApiError("PayHero unavailable", {
           providerStatus: 503,
           retryable: true,
         });
@@ -536,7 +681,7 @@ describe("reconciliation", () => {
     const repository = new InMemoryPaymentRepository();
     const { service } = setup({
       repository,
-      daraja: query,
+      payhero: query,
       clock: () => now,
     });
     await service.initiateStkPush(VALID_REQUEST);
@@ -546,7 +691,7 @@ describe("reconciliation", () => {
 
     expect(summary.errors).toBe(1);
     expect(summary.updated).toBe(0);
-    expect(query.stkQueryCalls).toHaveLength(1);
+    expect(query.statusCalls).toHaveLength(1);
   });
 });
 

@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 
 import { MAX_DEPOSIT_KES, minKesDeposit, usdFromKes } from "@/lib/currency";
-import { PaymentError } from "@/lib/payments/errors";
+import { PayHeroApiError, PaymentError } from "@/lib/payments/errors";
 import { getPaymentService } from "@/lib/payments/instance";
 import { normalizeKenyanPhone } from "@/lib/payments/phone";
 import { consumeRateLimit } from "@/lib/payments/rate-limit";
@@ -108,7 +108,7 @@ export async function initiateDeposit(input: {
       userIdPrefix: user.id.slice(0, 8),
       retryAfterSeconds: limit.retryAfterSeconds,
     });
-    return { ok: false, reason: "DARAJA_ERROR" };
+    return { ok: false, reason: "PAYHERO_ERROR" };
   }
 
   const invoiceId = `dep_${user.id.slice(0, 8)}_${Date.now()}_${randomUUID().slice(0, 8)}`;
@@ -164,26 +164,26 @@ export async function initiateDeposit(input: {
       { userId: user.id, requestId: invoiceId },
     );
 
-    const checkoutRequestId = result.payment.checkoutRequestId;
-    if (!checkoutRequestId) {
+    const providerReference = result.payment.providerReference;
+    if (!providerReference) {
       throw new PaymentError(
-        "DARAJA_ERROR",
+        "PAYHERO_ERROR",
         502,
-        "Daraja did not return a CheckoutRequestID.",
+        "PayHero did not return a payment reference.",
       );
     }
 
-    // deposit_intents.checkout_request_id stores Daraja's CheckoutRequestID;
+    // deposit_intents.provider_reference stores PayHero's payment reference;
     // finalize_deposit matches on it and the callback/reconcile fallback can
     // also link through accountRef (invoiceId) if this write is missed.
     const { error: updateError } = await service
       .from("deposit_intents")
-      .update({ checkout_request_id: checkoutRequestId })
+      .update({ provider_reference: providerReference })
       .eq("invoice_id", invoiceId);
     if (updateError) {
-      logEvent("error", "deposit.checkout_id_store_failed", {
+      logEvent("error", "deposit.provider_reference_store_failed", {
         invoiceId,
-        checkoutRequestId,
+        providerReference,
         message: updateError.message,
       });
     }
@@ -191,36 +191,45 @@ export async function initiateDeposit(input: {
     return {
       ok: true,
       invoiceId,
-      checkoutRequestId,
+      reference: providerReference,
     };
   } catch (error) {
     const failure =
       error instanceof PaymentError
         ? error
         : new PaymentError(
-            "DARAJA_ERROR",
+            "PAYHERO_ERROR",
             502,
             "The STK Push request failed.",
           );
-    logEvent("error", "deposit.stk_push_failed", {
-      invoiceId,
-      userIdPrefix: user.id.slice(0, 8),
-      code: failure.code,
-      message: failure.message,
-    });
-    await service
-      .from("deposit_intents")
-      .update({
-        status: "failed",
-        failure_reason: failure.message.slice(0, 500),
-      })
-      .eq("invoice_id", invoiceId)
-      .eq("status", "pending");
+    const ambiguous =
+      failure instanceof PayHeroApiError && failure.ambiguous;
+    logEvent(
+      ambiguous ? "warn" : "error",
+      ambiguous ? "deposit.stk_push_ambiguous" : "deposit.stk_push_failed",
+      {
+        invoiceId,
+        userIdPrefix: user.id.slice(0, 8),
+        code: failure.code,
+        message: failure.message,
+        ambiguous,
+      },
+    );
+    if (!ambiguous) {
+      await service
+        .from("deposit_intents")
+        .update({
+          status: "failed",
+          failure_reason: failure.message.slice(0, 500),
+        })
+        .eq("invoice_id", invoiceId)
+        .eq("status", "pending");
+    }
 
     if (failure.code === "CONFIGURATION_ERROR") {
       return { ok: false, reason: "PAYMENTS_NOT_ENABLED" };
     }
-    return { ok: false, reason: "DARAJA_ERROR" };
+    return { ok: false, reason: "PAYHERO_ERROR" };
   }
 }
 
@@ -244,7 +253,7 @@ export async function checkDepositStatus(
   }
 
   const selectColumns =
-    "status, mpesa_receipt, failure_reason, checkout_request_id, amount, created_at";
+    "status, mpesa_receipt, failure_reason, provider_reference, amount, created_at";
 
   const { data, error } = await supabase
     .from("deposit_intents")
@@ -267,18 +276,16 @@ export async function checkDepositStatus(
     return mapped;
   }
 
-  const checkoutRequestId =
-    typeof row.checkout_request_id === "string"
-      ? row.checkout_request_id
-      : "";
-  if (!checkoutRequestId) {
+  const providerReference =
+    typeof row.provider_reference === "string" ? row.provider_reference : "";
+  if (!providerReference) {
     return mapped;
   }
 
   const now = Date.now();
   const createdAt =
     typeof row.created_at === "string" ? Date.parse(row.created_at) : NaN;
-  const lastAttempt = lastReconcileAttempt.get(checkoutRequestId) ?? 0;
+  const lastAttempt = lastReconcileAttempt.get(providerReference) ?? 0;
   const eligible =
     Number.isFinite(createdAt) &&
     now - createdAt >= RECONCILE_FALLBACK_AFTER_MS &&
@@ -287,7 +294,7 @@ export async function checkDepositStatus(
     return mapped;
   }
 
-  lastReconcileAttempt.set(checkoutRequestId, now);
+  lastReconcileAttempt.set(providerReference, now);
   if (lastReconcileAttempt.size > 500) {
     for (const [key, timestamp] of lastReconcileAttempt) {
       if (now - timestamp > 30 * 60 * 1000) {
@@ -298,13 +305,13 @@ export async function checkDepositStatus(
 
   try {
     const paymentService = getPaymentService();
-    await paymentService.reconcileByCheckoutRequestId(checkoutRequestId, {
+    await paymentService.reconcileByProviderReference(providerReference, {
       requestId: invoiceId,
     });
   } catch (error) {
     logEvent("warn", "deposit.reconcile_fallback_failed", {
       invoiceId,
-      checkoutRequestId,
+      providerReference,
       code: error instanceof PaymentError ? error.code : "UNKNOWN",
       message: error instanceof Error ? error.message : "unknown error",
     });

@@ -258,7 +258,7 @@ class DemoAccountStore implements DemoAccountService {
     return {
       ok: true,
       invoiceId: `demo-invoice-${makeId()}`,
-      checkoutRequestId: `demo-${makeId()}`,
+      reference: `demo-${makeId()}`,
     };
   };
 

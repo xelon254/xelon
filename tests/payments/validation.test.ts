@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildDarajaPassword,
-  formatDarajaTimestamp,
   hashStkPushPayload,
-  truncateForDaraja,
   validateStkPushInput,
 } from "../../lib/payments/validation";
 import { normalizeKenyanPhone, maskPhone } from "../../lib/payments/phone";
@@ -29,9 +26,9 @@ describe("normalizeKenyanPhone", () => {
   it.each([
     "",
     "   ",
-    "0612345678", // not a valid Kenyan mobile prefix
-    "25471234567", // too short
-    "2547123456789", // too long
+    "0612345678",
+    "25471234567",
+    "2547123456789",
     "12345",
     "071234567a",
     "+44712345678",
@@ -127,35 +124,5 @@ describe("validateStkPushInput", () => {
     expect(
       hashStkPushPayload({ ...a, amount: a.amount + 1 }),
     ).not.toBe(hashStkPushPayload(a));
-  });
-});
-
-describe("Daraja timestamp and password", () => {
-  it("formats timestamps in East Africa Time", () => {
-    expect(formatDarajaTimestamp(new Date("2026-01-15T10:20:30Z"))).toBe(
-      "20260115132030",
-    );
-    expect(formatDarajaTimestamp(new Date("2026-12-31T22:05:09Z"))).toBe(
-      "20270101010509",
-    );
-  });
-
-  it("builds Base64(shortcode + passkey + timestamp)", () => {
-    const timestamp = "20260115132030";
-    const password = buildDarajaPassword(
-      "174379",
-      "test-passkey-value",
-      timestamp,
-    );
-    expect(password).toMatch(/^[A-Za-z0-9+/]+=*$/);
-    expect(Buffer.from(password, "base64").toString("utf8")).toBe(
-      `174379test-passkey-value${timestamp}`,
-    );
-  });
-
-  it("truncates Daraja limited fields", () => {
-    expect(truncateForDaraja("  ABCDEFGHIJKLMNO  ", 12)).toBe("ABCDEFGHIJKL");
-    expect(truncateForDaraja("Xelon deposit", 13)).toBe("Xelon deposit");
-    expect(truncateForDaraja("Xelon deposit long", 13)).toBe("Xelon deposit");
   });
 });

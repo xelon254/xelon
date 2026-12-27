@@ -9,12 +9,6 @@ export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<NextResponse> {
   const timestamp = new Date().toISOString();
-  const environment =
-    process.env.DARAJA_ENV === "production"
-      ? "production"
-      : process.env.DARAJA_ENV === "sandbox"
-        ? "sandbox"
-        : "unknown";
 
   let configOk = true;
   let configError: string | null = null;
@@ -50,7 +44,7 @@ export async function GET(): Promise<NextResponse> {
     {
       status: ok ? "ok" : "degraded",
       service: "xelon-payments",
-      environment,
+      provider: "payhero",
       timestamp,
       checks: {
         config: configOk ? "ok" : "error",

@@ -4,14 +4,13 @@ export type TerminalPaymentStatus = Exclude<PaymentStatus, "PENDING">;
 export type Payment = {
   id: string;
   userId: string | null;
-  merchantRequestId: string | null;
-  checkoutRequestId: string | null;
+  externalReference: string | null;
+  providerReference: string | null;
   phone: string;
   amount: number;
   accountRef: string;
   description: string;
   status: PaymentStatus;
-  resultCode: number | null;
   resultDesc: string | null;
   mpesaReceipt: string | null;
   rawCallback: unknown | null;
@@ -28,6 +27,7 @@ export type IdempotencyRecord = {
 
 export type CreatePaymentRecord = {
   userId: string | null;
+  externalReference: string;
   phone: string;
   amount: number;
   accountRef: string;
@@ -37,7 +37,6 @@ export type CreatePaymentRecord = {
 
 export type PaymentTerminalPatch = {
   status: TerminalPaymentStatus;
-  resultCode: number | null;
   resultDesc: string | null;
   mpesaReceipt: string | null;
   rawCallback: unknown | null;
@@ -53,40 +52,31 @@ export type FinalizeDepositOutcome =
 export type StkPushRequest = {
   phone: string;
   amount: number;
-  accountRef: string;
-  description: string;
+  externalReference: string;
 };
 
-export type DarajaStkPushResponse = {
-  merchantRequestId: string;
-  checkoutRequestId: string;
-  responseCode: string;
-  responseDescription: string;
-  customerMessage: string;
+export type PayHeroStkPushResponse = {
+  reference: string;
+  status: string;
 };
 
-export type DarajaQueryResult =
+export type PayHeroQueryResult =
   | { state: "PENDING" }
   | {
       state: "SUCCESS";
-      resultCode: number;
       resultDesc: string;
       receipt: string | null;
-    }
-  | {
-      state: "CANCELLED";
-      resultCode: number;
-      resultDesc: string;
+      amount: number | null;
+      externalReference: string | null;
     }
   | {
       state: "FAILED";
-      resultCode: number | null;
       resultDesc: string;
     };
 
-export interface DarajaGateway {
-  stkPush(input: StkPushRequest): Promise<DarajaStkPushResponse>;
-  stkQuery(checkoutRequestId: string): Promise<DarajaQueryResult>;
+export interface PayHeroGateway {
+  stkPush(input: StkPushRequest): Promise<PayHeroStkPushResponse>;
+  transactionStatus(reference: string): Promise<PayHeroQueryResult>;
 }
 
 export type NormalizedStkPushRequest = {
@@ -105,10 +95,9 @@ export type StkPushOutcome = {
 export type CallbackOutcome =
   | "success"
   | "failed"
-  | "cancelled"
   | "duplicate"
   | "ignored"
-  | "unknown_checkout";
+  | "unknown_reference";
 
 export type CallbackResult = {
   outcome: CallbackOutcome;
@@ -116,12 +105,7 @@ export type CallbackResult = {
   duplicate: boolean;
 };
 
-export type ReconcileQueryState =
-  | "PENDING"
-  | "SUCCESS"
-  | "FAILED"
-  | "CANCELLED"
-  | "TERMINAL";
+export type ReconcileQueryState = "PENDING" | "SUCCESS" | "FAILED" | "TERMINAL";
 
 export type ReconcileResult = {
   payment: Payment;

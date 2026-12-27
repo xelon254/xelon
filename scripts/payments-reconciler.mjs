@@ -3,7 +3,7 @@
  * Xelon Market — background M-Pesa reconciliation job.
  *
  * Periodically calls POST /api/payments/reconcile-pending so PENDING STK Push
- * payments older than CALLBACK_TIMEOUT_SECONDS are queried directly at Daraja
+ * payments older than CALLBACK_TIMEOUT_SECONDS are queried directly at PayHero
  * when the callback was missed. Needs PAYMENTS_API_KEY (and optionally PORT,
  * PAYMENTS_APP_URL, PAYMENT_RECONCILE_INTERVAL_MS) from .env.local / .env or
  * the process environment.

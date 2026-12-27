@@ -388,16 +388,16 @@ export function DepositModal({
         } else if (result.reason === "PAYMENTS_NOT_ENABLED") {
           toast.error("M-Pesa STK Push is not configured yet.", {
             description:
-              "Add the DARAJA_* variables and SUPABASE_SERVICE_ROLE_KEY to .env.local, then restart the server.",
+              "Add the PAYHERO_* variables and SUPABASE_SERVICE_ROLE_KEY to .env.local, then restart the server.",
           });
         } else if (result.reason === "INVALID_AMOUNT") {
           setError(
             `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(MAX_DEPOSIT_KES)}. Minimum deposit is $${MIN_DEPOSIT_USD}.`,
           );
-        } else if (result.reason === "DARAJA_ERROR") {
-          toast.error("STK push request failed", {
+        } else if (result.reason === "PAYHERO_ERROR") {
+          toast.error("STK push request could not be completed", {
             description:
-              "Too many attempts or the payment provider rejected the request. Try again shortly.",
+              "Check your phone before retrying. If a prompt appears, approve it; your balance updates automatically.",
           });
         } else {
           toast.error("Deposit failed", {

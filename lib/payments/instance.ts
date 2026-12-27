@@ -3,9 +3,9 @@ import {
   SupabaseServiceConfigurationError,
 } from "@/lib/supabase/service";
 
-import { DarajaClient } from "./daraja-client";
 import { PaymentConfigurationError } from "./errors";
 import { createLogger } from "./logger";
+import { PayHeroClient } from "./payhero-client";
 import { SupabasePaymentRepository } from "./repository";
 import { PaymentService } from "./service";
 import { loadPaymentConfig } from "./config";
@@ -36,11 +36,11 @@ export function getPaymentService(): PaymentService {
     throw error;
   }
 
-  const daraja = new DarajaClient(config);
+  const payhero = new PayHeroClient(config);
   const repository = new SupabasePaymentRepository(supabase);
   service = new PaymentService({
     config,
-    daraja,
+    payhero,
     repository,
     logger: createLogger({ component: "payments.service" }),
   });

@@ -6,33 +6,32 @@ import type { PaymentRepository } from "../../lib/payments/repository";
 import type { CallbackEventInsert } from "../../lib/payments/repository";
 import type {
   CreatePaymentRecord,
-  DarajaGateway,
-  DarajaQueryResult,
-  DarajaStkPushResponse,
   FinalizeDepositOutcome,
   IdempotencyRecord,
+  PayHeroGateway,
+  PayHeroQueryResult,
+  PayHeroStkPushResponse,
   Payment,
   PaymentTerminalPatch,
   StkPushRequest,
 } from "../../lib/payments/types";
 
-export const TEST_SHORTCODE = "174379";
-export const TEST_PASSKEY = "test-passkey-value";
-export const TEST_CONSUMER_KEY = "test-consumer-key";
-export const TEST_CONSUMER_SECRET = "test-consumer-secret";
+export const TEST_USERNAME = "test-api-username";
+export const TEST_PASSWORD = "test-api-password";
+export const TEST_CHANNEL_ID = 12345;
 
 export function createTestConfig(
   overrides: Partial<PaymentConfig> = {},
 ): PaymentConfig {
   return {
-    environment: "sandbox",
-    baseUrl: "https://sandbox.safaricom.co.ke",
-    consumerKey: TEST_CONSUMER_KEY,
-    consumerSecret: TEST_CONSUMER_SECRET,
-    shortcode: TEST_SHORTCODE,
-    passkey: TEST_PASSKEY,
-    callbackUrl: "https://example.test/api/callbacks/mpesa",
-    transactionType: "CustomerPayBillOnline",
+    baseUrl: "https://backend.payhero.co.ke",
+    auth: {
+      mode: "basic",
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+    },
+    channelId: TEST_CHANNEL_ID,
+    callbackUrl: "https://example.test/api/callbacks/payhero",
     callbackTimeoutSeconds: 60,
     ...overrides,
   };
@@ -41,7 +40,7 @@ export function createTestConfig(
 export type DepositIntentState = {
   id: string;
   invoiceId: string;
-  checkoutRequestId: string | null;
+  providerReference: string | null;
   amount: number;
   creditAmount: number;
   status: "pending" | "completed" | "failed" | "mismatch";
@@ -52,7 +51,8 @@ export type DepositIntentState = {
 export type CallbackEventState = {
   id: string;
   paymentId: string | null;
-  checkoutRequestId: string;
+  externalReference: string | null;
+  providerReference: string | null;
   payload: unknown;
   receivedAt: string;
   processedAt: string | null;
@@ -65,14 +65,14 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   intents = new Map<string, DepositIntentState>();
   creditCalls: Array<{ intentId: string; amount: number; receipt: string }> = [];
   markDepositFailedCalls: Array<{
-    checkoutRequestId: string;
+    providerReference: string | null;
     reason: string;
     accountRef?: string;
   }> = [];
 
   addIntent(input: {
     invoiceId: string;
-    checkoutRequestId?: string | null;
+    providerReference?: string | null;
     amount: number;
     creditAmount?: number;
     status?: DepositIntentState["status"];
@@ -80,7 +80,7 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     const intent: DepositIntentState = {
       id: randomUUID(),
       invoiceId: input.invoiceId,
-      checkoutRequestId: input.checkoutRequestId ?? null,
+      providerReference: input.providerReference ?? null,
       amount: input.amount,
       creditAmount: input.creditAmount ?? input.amount / 129,
       status: input.status ?? "pending",
@@ -95,14 +95,13 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     const payment: Payment = {
       id: randomUUID(),
       userId: input.userId,
-      merchantRequestId: null,
-      checkoutRequestId: null,
+      externalReference: input.externalReference,
+      providerReference: null,
       phone: input.phone,
       amount: input.amount,
       accountRef: input.accountRef,
       description: input.description,
       status: "PENDING",
-      resultCode: null,
       resultDesc: null,
       mpesaReceipt: null,
       rawCallback: null,
@@ -115,7 +114,7 @@ export class InMemoryPaymentRepository implements PaymentRepository {
 
   async deletePaymentIfUnclaimed(paymentId: string): Promise<void> {
     const payment = this.payments.get(paymentId);
-    if (payment && payment.checkoutRequestId === null) {
+    if (payment && payment.providerReference === null) {
       this.payments.delete(paymentId);
     }
   }
@@ -145,21 +144,31 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     return this.payments.get(id) ?? null;
   }
 
-  async getPaymentByCheckoutRequestId(
-    checkoutRequestId: string,
+  async getPaymentByExternalReference(
+    externalReference: string,
   ): Promise<Payment | null> {
     for (const payment of this.payments.values()) {
-      if (payment.checkoutRequestId === checkoutRequestId) {
+      if (payment.externalReference === externalReference) {
         return payment;
       }
     }
     return null;
   }
 
-  async attachDarajaIds(
+  async getPaymentByProviderReference(
+    providerReference: string,
+  ): Promise<Payment | null> {
+    for (const payment of this.payments.values()) {
+      if (payment.providerReference === providerReference) {
+        return payment;
+      }
+    }
+    return null;
+  }
+
+  async attachProviderReference(
     paymentId: string,
-    merchantRequestId: string,
-    checkoutRequestId: string,
+    providerReference: string,
     updatedAt: string,
   ): Promise<Payment> {
     const payment = this.payments.get(paymentId);
@@ -170,15 +179,14 @@ export class InMemoryPaymentRepository implements PaymentRepository {
       [...this.payments.values()].some(
         (other) =>
           other.id !== paymentId &&
-          other.checkoutRequestId === checkoutRequestId,
+          other.providerReference === providerReference,
       )
     ) {
-      throw new Error("duplicate checkout request id");
+      throw new Error("duplicate provider reference");
     }
     const updated: Payment = {
       ...payment,
-      merchantRequestId,
-      checkoutRequestId,
+      providerReference,
       updatedAt,
     };
     this.payments.set(paymentId, updated);
@@ -196,7 +204,6 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     const updated: Payment = {
       ...payment,
       status: patch.status,
-      resultCode: patch.resultCode,
       resultDesc: patch.resultDesc,
       mpesaReceipt: patch.mpesaReceipt,
       rawCallback: patch.rawCallback,
@@ -208,7 +215,8 @@ export class InMemoryPaymentRepository implements PaymentRepository {
 
   async storeLateReceipt(
     paymentId: string,
-    checkoutRequestId: string,
+    providerReference: string | null,
+    accountRef: string,
     receipt: string,
     updatedAt: string,
   ): Promise<void> {
@@ -221,8 +229,12 @@ export class InMemoryPaymentRepository implements PaymentRepository {
       });
     }
     for (const intent of this.intents.values()) {
+      const matchesReference =
+        providerReference !== null &&
+        intent.providerReference === providerReference;
+      const matchesInvoice = intent.invoiceId === accountRef;
       if (
-        intent.checkoutRequestId === checkoutRequestId &&
+        (matchesReference || matchesInvoice) &&
         (intent.receipt === null || intent.receipt === "")
       ) {
         intent.receipt = receipt;
@@ -250,27 +262,32 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   }
 
   async finalizeDeposit(input: {
-    checkoutRequestId: string;
+    providerReference: string | null;
     receipt: string;
     amount: number;
     accountRef: string;
   }): Promise<FinalizeDepositOutcome> {
     let intent = [...this.intents.values()].find(
-      (item) => item.checkoutRequestId === input.checkoutRequestId,
+      (item) =>
+        input.providerReference !== null &&
+        item.providerReference === input.providerReference,
     );
     if (!intent) {
       intent = [...this.intents.values()].find(
-        (item) =>
-          item.invoiceId === input.accountRef &&
-          item.checkoutRequestId === null,
+        (item) => item.invoiceId === input.accountRef,
       );
-      if (!intent) {
-        return "not_found";
-      }
-      intent.checkoutRequestId = input.checkoutRequestId;
+    }
+    if (!intent) {
+      return "not_found";
+    }
+    if (intent.providerReference === null && input.providerReference) {
+      intent.providerReference = input.providerReference;
     }
     if (intent.status === "completed") {
       return "already_completed";
+    }
+    if (intent.status === "mismatch") {
+      return "mismatch";
     }
     if (Math.abs(intent.amount - input.amount) > 1) {
       intent.status = "mismatch";
@@ -279,6 +296,7 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     }
     intent.status = "completed";
     intent.receipt = input.receipt;
+    intent.failureReason = null;
     this.creditCalls.push({
       intentId: intent.id,
       amount: intent.creditAmount,
@@ -288,30 +306,19 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   }
 
   async markDepositFailed(
-    checkoutRequestId: string,
+    providerReference: string | null,
     reason: string,
     accountRef?: string,
   ): Promise<void> {
-    this.markDepositFailedCalls.push({ checkoutRequestId, reason, accountRef });
+    this.markDepositFailedCalls.push({ providerReference, reason, accountRef });
     for (const intent of this.intents.values()) {
-      if (
-        intent.checkoutRequestId === checkoutRequestId &&
-        intent.status === "pending"
-      ) {
+      const matchesReference =
+        providerReference !== null &&
+        intent.providerReference === providerReference;
+      const matchesInvoice = Boolean(accountRef) && intent.invoiceId === accountRef;
+      if ((matchesReference || matchesInvoice) && intent.status === "pending") {
         intent.status = "failed";
         intent.failureReason = reason;
-      }
-    }
-    if (accountRef) {
-      for (const intent of this.intents.values()) {
-        if (
-          intent.invoiceId === accountRef &&
-          intent.checkoutRequestId === null &&
-          intent.status === "pending"
-        ) {
-          intent.status = "failed";
-          intent.failureReason = reason;
-        }
       }
     }
   }
@@ -331,16 +338,16 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   }
 }
 
-export class FakeDarajaGateway implements DarajaGateway {
+export class FakePayHeroGateway implements PayHeroGateway {
   stkPushCalls: StkPushRequest[] = [];
-  stkQueryCalls: string[] = [];
-  stkPushHandler: (input: StkPushRequest) => Promise<DarajaStkPushResponse>;
-  stkQueryHandler: (checkoutRequestId: string) => Promise<DarajaQueryResult>;
+  statusCalls: string[] = [];
+  stkPushHandler: (input: StkPushRequest) => Promise<PayHeroStkPushResponse>;
+  statusHandler: (reference: string) => Promise<PayHeroQueryResult>;
 
   constructor(
     handlers: {
-      stkPush?: (input: StkPushRequest) => Promise<DarajaStkPushResponse>;
-      stkQuery?: (checkoutRequestId: string) => Promise<DarajaQueryResult>;
+      stkPush?: (input: StkPushRequest) => Promise<PayHeroStkPushResponse>;
+      status?: (reference: string) => Promise<PayHeroQueryResult>;
     } = {},
   ) {
     let counter = 0;
@@ -348,46 +355,36 @@ export class FakeDarajaGateway implements DarajaGateway {
       handlers.stkPush ??
       (async () => {
         counter += 1;
-        return {
-          merchantRequestId: `MERCHANT-${counter}`,
-          checkoutRequestId: `CHECKOUT-${counter}`,
-          responseCode: "0",
-          responseDescription: "Success. Request accepted for processing",
-          customerMessage: "Success. Request accepted for processing",
-        };
+        return { reference: `PH-${counter}`, status: "QUEUED" };
       });
-    this.stkQueryHandler =
-      handlers.stkQuery ??
-      (async () => ({
-        state: "PENDING",
-      }));
+    this.statusHandler = handlers.status ?? (async () => ({ state: "PENDING" }));
   }
 
-  async stkPush(input: StkPushRequest): Promise<DarajaStkPushResponse> {
+  async stkPush(input: StkPushRequest): Promise<PayHeroStkPushResponse> {
     this.stkPushCalls.push(input);
     return this.stkPushHandler(input);
   }
 
-  async stkQuery(checkoutRequestId: string): Promise<DarajaQueryResult> {
-    this.stkQueryCalls.push(checkoutRequestId);
-    return this.stkQueryHandler(checkoutRequestId);
+  async transactionStatus(reference: string): Promise<PayHeroQueryResult> {
+    this.statusCalls.push(reference);
+    return this.statusHandler(reference);
   }
 }
 
 export function makeServiceDeps(
   overrides: {
     config?: Partial<PaymentConfig>;
-    daraja?: FakeDarajaGateway;
+    payhero?: FakePayHeroGateway;
     repository?: InMemoryPaymentRepository;
     clock?: () => number;
   } = {},
 ) {
   const repository = overrides.repository ?? new InMemoryPaymentRepository();
-  const daraja = overrides.daraja ?? new FakeDarajaGateway();
+  const payhero = overrides.payhero ?? new FakePayHeroGateway();
   const clock = overrides.clock ?? Date.now;
   return {
     config: createTestConfig(overrides.config),
-    daraja,
+    payhero,
     repository,
     clock,
     logger: silentLogger(),
@@ -395,49 +392,60 @@ export function makeServiceDeps(
 }
 
 export function makeSuccessCallback(options: {
-  merchantRequestId: string;
-  checkoutRequestId: string;
+  externalReference: string;
   amount: number;
   receipt?: string;
-  phone?: number;
+  transactionReference?: string;
+  channelId?: number;
 }) {
   return {
-    Body: {
-      stkCallback: {
-        MerchantRequestID: options.merchantRequestId,
-        CheckoutRequestID: options.checkoutRequestId,
-        ResultCode: 0,
-        ResultDesc: "The process has been successfully completed.",
-        CallbackMetadata: {
-          Item: [
-            { Name: "Amount", Value: options.amount },
-            { Name: "MpesaReceiptNumber", Value: options.receipt ?? "QGH7TEST01" },
-            { Name: "Balance", Value: "0.00" },
-            { Name: "TransactionDate", Value: 20261227123045 },
-            { Name: "PhoneNumber", Value: options.phone ?? 254712345678 },
-          ],
-        },
-      },
+    status: true,
+    response: {
+      Amount: options.amount,
+      MPESA_Reference: options.receipt ?? "QGH7TEST01",
+      Transaction_Reference:
+        options.transactionReference ?? "TXN-QGH7TEST01",
+      User_Reference: options.externalReference,
+      Transaction_Date: "2026-12-27 12:30:45",
+      Source: "M-Pesa",
+      channel_id: options.channelId ?? TEST_CHANNEL_ID,
+      fee: 0,
+    },
+    forward_url: "https://example.test/api/callbacks/payhero",
+    sent_at: "2026-12-27T12:30:46.000Z",
+  };
+}
+
+export function makeEmptyRefsSuccessCallback(options: {
+  externalReference: string;
+  amount: number;
+}) {
+  return {
+    status: true,
+    response: {
+      Amount: options.amount,
+      MPESA_Reference: "",
+      Transaction_Reference: "",
+      User_Reference: options.externalReference,
+      Source: "M-Pesa",
+      channel_id: TEST_CHANNEL_ID,
     },
   };
 }
 
 export function makeFailureCallback(options: {
-  merchantRequestId: string;
-  checkoutRequestId: string;
-  resultCode: number;
-  resultDesc?: string;
+  externalReference: string;
+  amount: number;
 }) {
   return {
-    Body: {
-      stkCallback: {
-        MerchantRequestID: options.merchantRequestId,
-        CheckoutRequestID: options.checkoutRequestId,
-        ResultCode: options.resultCode,
-        ResultDesc:
-          options.resultDesc ??
-          "The user cancelled the request by pressing cancel button",
-      },
+    status: false,
+    response: {
+      Amount: options.amount,
+      MPESA_Reference: "",
+      Transaction_Reference: "",
+      User_Reference: options.externalReference,
+      Source: "M-Pesa",
+      channel_id: TEST_CHANNEL_ID,
     },
   };
 }

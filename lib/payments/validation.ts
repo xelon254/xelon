@@ -10,12 +10,6 @@ export const MAX_ACCOUNT_REF_LENGTH = 64;
 export const MAX_DESCRIPTION_LENGTH = 100;
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 
-/** Safaricom's STK Push API limits (characters). */
-export const DARAJA_ACCOUNT_REF_MAX = 12;
-export const DARAJA_TRANSACTION_DESC_MAX = 13;
-
-const EAT_OFFSET_MS = 3 * 60 * 60 * 1000;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -120,35 +114,4 @@ export function hashStkPushPayload(
     description: input.description,
   });
   return createHash("sha256").update(canonical, "utf8").digest("hex");
-}
-
-/** Formats a timestamp as YYYYMMDDHHmmss in East Africa Time (UTC+3). */
-export function formatDarajaTimestamp(now: Date | number = new Date()): string {
-  const base =
-    typeof now === "number" ? new Date(now) : new Date(now.getTime());
-  const eat = new Date(base.getTime() + EAT_OFFSET_MS);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return [
-    eat.getUTCFullYear(),
-    pad(eat.getUTCMonth() + 1),
-    pad(eat.getUTCDate()),
-    pad(eat.getUTCHours()),
-    pad(eat.getUTCMinutes()),
-    pad(eat.getUTCSeconds()),
-  ].join("");
-}
-
-export function buildDarajaPassword(
-  shortcode: string,
-  passkey: string,
-  timestamp: string,
-): string {
-  return Buffer.from(`${shortcode}${passkey}${timestamp}`, "utf8").toString(
-    "base64",
-  );
-}
-
-export function truncateForDaraja(value: string, maxLength: number): string {
-  const trimmed = value.trim();
-  return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
 }

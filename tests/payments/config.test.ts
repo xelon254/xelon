@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  isCallbackTokenValid,
+  buildPayHeroAuthorization,
   loadPaymentConfig,
+  PAYHERO_BASE_URL,
 } from "../../lib/payments/config";
 import { PaymentConfigurationError } from "../../lib/payments/errors";
 import { serializePayment } from "../../lib/payments/presentation";
@@ -16,46 +17,66 @@ function env(values: Record<string, string | undefined>): NodeJS.ProcessEnv {
 }
 
 const BASE_ENV = {
-  DARAJA_ENV: "sandbox",
-  DARAJA_CONSUMER_KEY: "key",
-  DARAJA_CONSUMER_SECRET: "secret",
-  DARAJA_SHORTCODE: "174379",
-  DARAJA_PASSKEY: "passkey",
-  DARAJA_CALLBACK_URL: "https://xelonmarkets.tech/api/callbacks/mpesa",
+  PAYHERO_API_USERNAME: "key",
+  PAYHERO_API_PASSWORD: "secret",
+  PAYHERO_CHANNEL_ID: "12345",
+  PAYHERO_CALLBACK_URL: "https://xelonmarkets.tech/api/callbacks/payhero",
 };
 
 describe("loadPaymentConfig", () => {
-  it("loads sandbox defaults", () => {
+  it("loads PayHero defaults", () => {
     const config = loadPaymentConfig(env(BASE_ENV));
     expect(config).toEqual({
-      environment: "sandbox",
-      baseUrl: "https://sandbox.safaricom.co.ke",
-      consumerKey: "key",
-      consumerSecret: "secret",
-      shortcode: "174379",
-      passkey: "passkey",
-      callbackUrl: "https://xelonmarkets.tech/api/callbacks/mpesa",
-      transactionType: "CustomerPayBillOnline",
+      baseUrl: PAYHERO_BASE_URL,
+      auth: { mode: "basic", username: "key", password: "secret" },
+      channelId: 12345,
+      callbackUrl: "https://xelonmarkets.tech/api/callbacks/payhero",
       callbackTimeoutSeconds: 60,
     });
   });
 
-  it("uses the production base URL and Buy Goods default when DARAJA_ENV=production", () => {
+  it("prefers PAYHERO_API_TOKEN over username and password", () => {
     const config = loadPaymentConfig(
-      env({ ...BASE_ENV, DARAJA_ENV: "production" }),
+      env({
+        PAYHERO_API_TOKEN: "dXNlcjpwYXNz",
+        PAYHERO_CHANNEL_ID: "12345",
+        PAYHERO_CALLBACK_URL: "https://xelonmarkets.tech/api/callbacks/payhero",
+      }),
     );
-    expect(config.environment).toBe("production");
-    expect(config.baseUrl).toBe("https://api.safaricom.co.ke");
-    expect(config.transactionType).toBe("CustomerBuyGoodsOnline");
+    expect(config.auth).toEqual({ mode: "token", token: "dXNlcjpwYXNz" });
   });
 
-  it("rejects a missing or invalid DARAJA_ENV", () => {
-    expect(() => loadPaymentConfig(env({ ...BASE_ENV, DARAJA_ENV: "" }))).toThrow(
-      PaymentConfigurationError,
-    );
+  it("builds the Basic authorization header for both auth modes", () => {
+    expect(
+      buildPayHeroAuthorization({
+        mode: "basic",
+        username: "user",
+        password: "pass",
+      }),
+    ).toBe(`Basic ${Buffer.from("user:pass").toString("base64")}`);
+    expect(
+      buildPayHeroAuthorization({ mode: "token", token: "abc123" }),
+    ).toBe("Basic abc123");
+    expect(
+      buildPayHeroAuthorization({ mode: "token", token: "Basic abc123" }),
+    ).toBe("Basic abc123");
+  });
+
+  it("requires username and password when no token is set", () => {
     expect(() =>
-      loadPaymentConfig(env({ ...BASE_ENV, DARAJA_ENV: "prod" })),
+      loadPaymentConfig(env({ ...BASE_ENV, PAYHERO_API_USERNAME: "" })),
     ).toThrow(PaymentConfigurationError);
+    expect(() =>
+      loadPaymentConfig(env({ ...BASE_ENV, PAYHERO_API_PASSWORD: "" })),
+    ).toThrow(PaymentConfigurationError);
+  });
+
+  it("requires a positive integer channel ID", () => {
+    for (const value of ["", "abc", "0", "-1", "12.5", "99999999999"]) {
+      expect(() =>
+        loadPaymentConfig(env({ ...BASE_ENV, PAYHERO_CHANNEL_ID: value })),
+      ).toThrow(PaymentConfigurationError);
+    }
   });
 
   it("requires HTTPS for the callback URL and base URL override", () => {
@@ -63,7 +84,7 @@ describe("loadPaymentConfig", () => {
       loadPaymentConfig(
         env({
           ...BASE_ENV,
-          DARAJA_CALLBACK_URL: "http://localhost:3000/api/callbacks/mpesa",
+          PAYHERO_CALLBACK_URL: "http://localhost:3000/api/callbacks/payhero",
         }),
       ),
     ).toThrow(PaymentConfigurationError);
@@ -71,7 +92,7 @@ describe("loadPaymentConfig", () => {
       loadPaymentConfig(
         env({
           ...BASE_ENV,
-          DARAJA_BASE_URL: "http://sandbox.safaricom.co.ke",
+          PAYHERO_BASE_URL: "http://backend.payhero.co.ke",
         }),
       ),
     ).toThrow(PaymentConfigurationError);
@@ -88,54 +109,6 @@ describe("loadPaymentConfig", () => {
       ).toThrow(PaymentConfigurationError);
     }
   });
-
-  it("supports explicit transaction type overrides and rejects invalid values", () => {
-    expect(
-      loadPaymentConfig(
-        env({ ...BASE_ENV, DARAJA_TRANSACTION_TYPE: "CustomerBuyGoodsOnline" }),
-      ).transactionType,
-    ).toBe("CustomerBuyGoodsOnline");
-    expect(
-      loadPaymentConfig(
-        env({
-          ...BASE_ENV,
-          DARAJA_ENV: "production",
-          DARAJA_TRANSACTION_TYPE: "CustomerPayBillOnline",
-        }),
-      ).transactionType,
-    ).toBe("CustomerPayBillOnline");
-    expect(() =>
-      loadPaymentConfig(
-        env({ ...BASE_ENV, DARAJA_TRANSACTION_TYPE: "SomethingElse" }),
-      ),
-    ).toThrow(PaymentConfigurationError);
-  });
-
-  it("appends DARAJA_CALLBACK_SECRET as a token query parameter", () => {
-    const config = loadPaymentConfig(
-      env({ ...BASE_ENV, DARAJA_CALLBACK_SECRET: "cb-secret" }),
-    );
-    const url = new URL(config.callbackUrl);
-    expect(url.searchParams.get("token")).toBe("cb-secret");
-    expect(
-      isCallbackTokenValid(
-        "https://xelonmarkets.tech/api/callbacks/mpesa?token=cb-secret",
-        env({ DARAJA_CALLBACK_SECRET: "cb-secret" }),
-      ),
-    ).toBe(true);
-    expect(
-      isCallbackTokenValid(
-        "https://xelonmarkets.tech/api/callbacks/mpesa?token=wrong",
-        env({ DARAJA_CALLBACK_SECRET: "cb-secret" }),
-      ),
-    ).toBe(false);
-    expect(
-      isCallbackTokenValid(
-        "https://xelonmarkets.tech/api/callbacks/mpesa",
-        env({}),
-      ),
-    ).toBe(true);
-  });
 });
 
 describe("serializePayment", () => {
@@ -143,15 +116,14 @@ describe("serializePayment", () => {
     const serialized = serializePayment({
       id: "00000000-0000-4000-8000-000000000001",
       userId: "user-1",
-      merchantRequestId: "MERCHANT-1",
-      checkoutRequestId: "CHECKOUT-1",
+      externalReference: "xel_secret",
+      providerReference: "E8UWT7CLUW",
       phone: "254712345678",
       amount: 100,
       accountRef: "INV-1",
       description: "Xelon deposit",
       status: "SUCCESS",
-      resultCode: 0,
-      resultDesc: "Success",
+      resultDesc: "Payment completed.",
       mpesaReceipt: "QGH7TEST01",
       rawCallback: { secret: "should not leak" },
       createdAt: "2026-12-27T09:00:00.000Z",
@@ -165,16 +137,15 @@ describe("serializePayment", () => {
       phone: "254712345678",
       accountRef: "INV-1",
       description: "Xelon deposit",
-      merchantRequestId: "MERCHANT-1",
-      checkoutRequestId: "CHECKOUT-1",
+      reference: "E8UWT7CLUW",
       mpesaReceiptNumber: "QGH7TEST01",
-      resultCode: 0,
-      resultDescription: "Success",
+      resultDescription: "Payment completed.",
       createdAt: "2026-12-27T09:00:00.000Z",
       updatedAt: "2026-12-27T09:00:05.000Z",
     });
     expect("rawCallback" in serialized).toBe(false);
     expect("userId" in serialized).toBe(false);
+    expect("externalReference" in serialized).toBe(false);
   });
 });
 

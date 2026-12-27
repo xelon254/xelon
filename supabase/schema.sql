@@ -181,7 +181,7 @@ select id from auth.users
 on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------
--- M-Pesa deposits (Daraja)
+-- M-Pesa deposits (PayHero STK Push + manual till)
 -- ---------------------------------------------------------------------------
 -- Server actions insert pending intents; the public callback route (service
 -- role) finalizes them and credits profiles.balance. Users can only read
@@ -192,6 +192,7 @@ create table if not exists public.deposit_intents (
   user_id uuid references auth.users (id) on delete cascade not null,
   invoice_id text unique not null,
   checkout_request_id text,
+  provider_reference text,
   amount numeric not null,
   credit_amount numeric,
   phone text not null,
@@ -207,8 +208,14 @@ create table if not exists public.deposit_intents (
 alter table public.deposit_intents
   add column if not exists credit_amount numeric;
 
+alter table public.deposit_intents
+  add column if not exists provider_reference text;
+
 create index if not exists deposit_intents_checkout_request_id_idx
   on public.deposit_intents (checkout_request_id);
+
+create index if not exists deposit_intents_provider_reference_idx
+  on public.deposit_intents (provider_reference);
 
 create index if not exists deposit_intents_user_id_created_at_idx
   on public.deposit_intents (user_id, created_at desc);
@@ -229,8 +236,11 @@ create policy "own deposits - select"
 -- and balance credit in one transaction. SECURITY DEFINER so it can write
 -- profiles; EXECUTE is revoked from public/anon/authenticated and granted to
 -- the service role, so the browser cannot call it.
+drop function if exists public.finalize_deposit(text, text, numeric);
+
 create or replace function public.finalize_deposit(
-  p_checkout_request_id text,
+  p_provider_reference text,
+  p_invoice_id text,
   p_receipt text,
   p_amount numeric
 )
@@ -245,8 +255,28 @@ begin
   select *
     into v_intent
     from public.deposit_intents
-   where checkout_request_id = p_checkout_request_id
-     for update;
+   where (
+           p_provider_reference is not null
+           and (
+             provider_reference = p_provider_reference
+             or checkout_request_id = p_provider_reference
+           )
+         )
+      or (
+           p_invoice_id is not null
+           and invoice_id = p_invoice_id
+         )
+   order by
+     (
+       p_provider_reference is not null
+       and (
+         provider_reference = p_provider_reference
+         or checkout_request_id = p_provider_reference
+       )
+     ) desc,
+     created_at desc
+   limit 1
+   for update;
 
   if not found then
     return 'not_found';
@@ -254,6 +284,10 @@ begin
 
   if v_intent.status = 'completed' then
     return 'already_completed';
+  end if;
+
+  if v_intent.status = 'mismatch' then
+    return 'mismatch';
   end if;
 
   if abs(v_intent.amount - p_amount) > 1 then
@@ -267,6 +301,8 @@ begin
   update public.deposit_intents
      set status = 'completed',
          mpesa_receipt = p_receipt,
+         provider_reference = coalesce(provider_reference, p_provider_reference),
+         failure_reason = null,
          completed_at = now()
    where id = v_intent.id;
 
@@ -278,7 +314,7 @@ begin
 end;
 $$;
 
-revoke all on function public.finalize_deposit(text, text, numeric)
+revoke all on function public.finalize_deposit(text, text, text, numeric)
   from public, anon, authenticated;
-grant execute on function public.finalize_deposit(text, text, numeric)
+grant execute on function public.finalize_deposit(text, text, text, numeric)
   to service_role;

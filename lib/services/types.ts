@@ -164,15 +164,15 @@ export type DepositFailureReason =
   | "PAYMENTS_NOT_ENABLED"
   | "INVALID_PHONE"
   | "INVALID_AMOUNT"
-  | "DARAJA_ERROR"
+  | "PAYHERO_ERROR"
   | "UNKNOWN";
 
 /**
  * Result of starting a deposit. `invoiceId` is what the client polls with
- * `checkDepositStatus`; `checkoutRequestId` is Daraja's CheckoutRequestID.
+ * `checkDepositStatus`; `reference` is PayHero's payment reference.
  */
 export type DepositResult =
-  | { ok: true; invoiceId: string; checkoutRequestId: string }
+  | { ok: true; invoiceId: string; reference: string }
   | { ok: false; reason: DepositFailureReason };
 
 export type DepositStatusResult =
@@ -180,24 +180,6 @@ export type DepositStatusResult =
   | { status: "completed"; receipt: string }
   | { status: "failed"; reason: string }
   | { status: "not_found" };
-
-export type MpesaCallbackItem = {
-  Name: string;
-  Value: string | number;
-};
-
-/** Body Safaricom POSTs to the Lipa na M-Pesa callback URL. */
-export type MpesaCallbackBody = {
-  Body: {
-    stkCallback: {
-      MerchantRequestID: string;
-      CheckoutRequestID: string;
-      ResultCode: number;
-      ResultDesc: string;
-      CallbackMetadata?: { Item: MpesaCallbackItem[] };
-    };
-  };
-};
 
 export type AccountSnapshot = {
   ready: boolean;

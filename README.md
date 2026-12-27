@@ -31,7 +31,7 @@ Without Supabase credentials the marketing site and auth screens still render, b
 | `npm run start` | Serve the production build |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Run the Vitest suite (`tests/payments/**`) |
-| `npm run payments:reconciler` | Run the Daraja reconciliation job (`scripts/payments-reconciler.mjs`; add `-- --once` for one sweep) |
+| `npm run payments:reconciler` | Run the PayHero reconciliation job (`scripts/payments-reconciler.mjs`; add `-- --once` for one sweep) |
 
 ---
 
@@ -78,7 +78,7 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
 | Quick Trade | **Real execution** — live orders call `open_live_position`; margin is checked server-side, the fill price comes from the latest stored quote, and live order placement requires approved KYC. Practice orders fill locally. |
 | Close position | **Real** — live closes call `close_live_position`, which settles P&L and credits the balance in one transaction. |
-| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push through Safaricom Daraja when the `DARAJA_*` variables are configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
+| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push through PayHero when the `PAYHERO_*` variables are configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
 | Google / Apple sign-in | **UI only** — buttons show a "coming soon" toast; OAuth flows are out of scope |
 | Markets, Wallet, History, Settings pages | **Implemented** — live quotes, funding, closed-trade log, profile/theme/notification preferences |
 | Contact form | **Real validation** — server action; delivers to `support.xelonmarkets@xelonmarkets.tech` through Resend when `RESEND_API_KEY` is set |
@@ -99,7 +99,7 @@ All market, execution, and account access goes through typed adapters in `lib/se
 
 | Mode | Quotes | Account state | Execution | Payments |
 | --- | --- | --- | --- | --- |
-| `live` (production) | `market_quotes` table, streamed by `scripts/trading-worker.mjs`; falls back to the practice stream in the browser only if the table is stale | Supabase `profiles.balance`, `positions`, `trade_history`, `pending_orders` for `auth.uid()` | Server-side RPCs: market and pending orders, TP/SL, stop-out at 50% margin level | Manual till deposits and Daraja M-Pesa STK Push (when configured); withdrawals after admin approval |
+| `live` (production) | `market_quotes` table, streamed by `scripts/trading-worker.mjs`; falls back to the practice stream in the browser only if the table is stale | Supabase `profiles.balance`, `positions`, `trade_history`, `pending_orders` for `auth.uid()` | Server-side RPCs: market and pending orders, TP/SL, stop-out at 50% margin level | Manual till deposits and PayHero M-Pesa STK Push (when configured); withdrawals after admin approval |
 | `demo` (Practice) | Random walk in `lib/services/demo/market-data.ts` | `localStorage` under `xelon.*` | Simulated fills | Simulated |
 
 Set `NEXT_PUBLIC_DATA_MODE=live` in `.env.local` for production. Run `supabase/live-trading.sql` and start the worker first — without fresh quotes the app returns “Market data is unavailable right now.”
@@ -150,9 +150,9 @@ The worker reads `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from
 
 ---
 
-## M-Pesa payments (Safaricom Daraja STK Push)
+## M-Pesa payments (PayHero STK Push)
 
-Live mode supports M-Pesa STK Push through **Safaricom Daraja** directly (no third-party gateway). The app creates a PENDING payment, asks Daraja to prompt the customer's phone, then credits the USD wallet when Safaricom confirms payment by callback — with a direct STK Query reconciliation fallback for missed callbacks. Practice mode is untouched.
+Live mode supports M-Pesa STK Push through **PayHero**. The app creates a PENDING payment, asks PayHero to prompt the customer's phone, then credits the USD wallet when PayHero confirms payment by callback — with a transaction-status reconciliation fallback for missed callbacks. Practice mode is untouched.
 
 ### Flow
 
@@ -160,45 +160,42 @@ Live mode supports M-Pesa STK Push through **Safaricom Daraja** directly (no thi
 2. [`initiateDeposit`](app/actions/mpesa.ts) validates the phone/amount, rate-limits, inserts a pending row into `deposit_intents`, then calls the shared [`PaymentService`](lib/payments/service.ts) directly. The service:
    - normalizes the phone to `2547XXXXXXXX` / `2541XXXXXXXX`;
    - enforces amount, field length, and required `idempotencyKey` rules;
-   - inserts a `PENDING` row into `payments`;
+   - generates a unique unguessable `external_reference` (`xel_<32 hex>`) and inserts a `PENDING` row into `payments` with it;
    - reserves the idempotency key in `idempotency_keys` (same key + same payload replays the existing payment; same key + different payload returns `409 IDEMPOTENCY_CONFLICT`);
-   - caches the Daraja OAuth token and refreshes it before expiry;
-   - sends `POST /mpesa/stkpush/v1/processrequest` with `BusinessShortCode`, `Password` (`Base64(shortcode + passkey + timestamp)`), `Timestamp`, `TransactionType`, `Amount`, `PartyA`, `PartyB`, `PhoneNumber`, `CallBackURL`, `AccountReference`, and `TransactionDesc`;
-   - stores `merchant_request_id` and `checkout_request_id` on the payment. The CheckoutRequestID is also saved on the matching `deposit_intents` row (`deposit_intents.checkout_request_id`).
-3. Safaricom POSTs the result to **`https://YOUR_DOMAIN/api/callbacks/mpesa`** ([`app/api/callbacks/mpesa/route.ts`](app/api/callbacks/mpesa/route.ts)). The callback route:
-   - validates the standard `Body.stkCallback` shape and responds `200` quickly;
-   - validates the CheckoutRequestID, and where available the MerchantRequestID, amount, and account reference;
-   - stores every raw callback in `callback_events` (including unknown CheckoutRequestIDs);
-   - maps `ResultCode` `0` → `SUCCESS`, `1032` → `CANCELLED`, anything else → `FAILED`, storing `result_code`, `result_desc`, and `mpesa_receipt`;
+   - sends `POST /api/v2/payments` with Basic Auth and JSON `amount`, `phone_number`, `channel_id` (the numeric PayHero Payment Channel ID, not the till number), `provider: "m-pesa"`, `external_reference`, and `callback_url`;
+   - stores PayHero's payment `reference` as `provider_reference` on the payment. The provider reference is also saved on the matching `deposit_intents` row (`deposit_intents.provider_reference`).
+3. PayHero POSTs the result to **`https://YOUR_DOMAIN/api/callbacks/payhero`** ([`app/api/callbacks/payhero/route.ts`](app/api/callbacks/payhero/route.ts)). The callback route:
+   - validates the PayHero `{ status, response }` shape (with `response.User_Reference`) and responds `200` quickly;
+   - looks up the payment by `response.User_Reference` (`external_reference`), then checks the callback amount and requires a receipt for success;
+   - stores every raw callback in `callback_events` (including unknown external references);
+   - maps `status: true` → `SUCCESS` (with `MPESA_Reference`, falling back to `Transaction_Reference`) and `status: false` → `FAILED`;
    - calls `finalize_deposit` (security-definer, idempotent) to mark the intent `completed` and credit `profiles.balance` once. Duplicate callbacks are recorded but never double-credit.
-4. While the modal waits, `checkDepositStatus` is polled every 2 seconds (up to 60s). After 15 seconds it throttles a safe fallback STK Query for that payment and re-reads the intent. The background reconciler (`scripts/payments-reconciler.mjs`) independently sweeps PENDING payments older than `CALLBACK_TIMEOUT_SECONDS` and queries Daraja directly.
+4. While the modal waits, `checkDepositStatus` is polled every 2 seconds (up to 60s). After 15 seconds it throttles a safe fallback status query for that payment and re-reads the intent. The background reconciler (`scripts/payments-reconciler.mjs`) independently sweeps PENDING payments older than `CALLBACK_TIMEOUT_SECONDS` and queries PayHero's transaction-status endpoint.
 
 ### Database migration
 
-Run [`supabase/payments.sql`](supabase/payments.sql) after `supabase/schema.sql` (and after the other migrations on an existing database). It creates:
+Run [`supabase/payments.sql`](supabase/payments.sql) after `supabase/schema.sql`. Then run [`supabase/payhero.sql`](supabase/payhero.sql) on existing databases (and after `payments.sql` on fresh installs) to add the PayHero columns and replace `finalize_deposit` with the 4-argument version. It creates/updates:
 
-- `public.payments` — id, user_id, merchant_request_id, checkout_request_id (unique), phone, amount (1–250000), account_ref, description, status (`PENDING`/`SUCCESS`/`FAILED`/`CANCELLED`), result_code, result_desc, mpesa_receipt, raw_callback, created_at, updated_at;
+- `public.payments` — id, user_id, external_reference (unique partial index), provider_reference (unique partial index), phone, amount (1–250000), account_ref, description, status (`PENDING`/`SUCCESS`/`FAILED`/`CANCELLED`), result_desc, mpesa_receipt, raw_callback, created_at, updated_at (legacy Daraja columns remain unused);
 - `public.idempotency_keys` — key (primary key), request_hash, payment_id, created_at;
-- `public.callback_events` — id, payment_id, checkout_request_id, payload, received_at, processed_at.
+- `public.callback_events` — id, payment_id, external_reference, provider_reference, payload, received_at, processed_at;
+- `public.deposit_intents.provider_reference` plus the 4-argument `finalize_deposit(p_provider_reference, p_invoice_id, p_receipt, p_amount)`, which matches by provider reference (or legacy checkout ID) first and falls back to `invoice_id`.
 
-RLS is enabled on all three tables with no browser policies; only the server-side service role has read/write grants.
+RLS is enabled on all three payment tables with no browser policies; only the server-side service role has read/write grants.
 
 ### Environment variables
 
-Copy [`.env.example`](.env.example) (or update `.env.local.example`) and fill in real values locally in `.env.local` (gitignored). Never commit credentials, passkeys, consumer secrets, or API keys, and never prefix server-only values with `NEXT_PUBLIC_`.
+Copy [`.env.example`](.env.example) (or update `.env.local.example`) and fill in real values locally in `.env.local` (gitignored). Never commit credentials, API passwords/tokens, or API keys, and never prefix server-only values with `NEXT_PUBLIC_`.
 
 | Variable | Purpose |
 | --- | --- |
-| `DARAJA_ENV` | `sandbox` or `production` (required) |
-| `DARAJA_CONSUMER_KEY` | Daraja app consumer key (required, server-only) |
-| `DARAJA_CONSUMER_SECRET` | Daraja app consumer secret (required, server-only) |
-| `DARAJA_SHORTCODE` | Buy Goods till / Paybill shortcode (required) |
-| `DARAJA_PASSKEY` | Lipa na M-Pesa Online passkey (required, server-only) |
-| `DARAJA_CALLBACK_URL` | Public HTTPS callback URL, e.g. `https://xelonmarkets.tech/api/callbacks/mpesa` (required) |
-| `DARAJA_BASE_URL` | Optional override; defaults to `https://sandbox.safaricom.co.ke` or `https://api.safaricom.co.ke` and must be HTTPS |
-| `DARAJA_TRANSACTION_TYPE` | Optional. Defaults to `CustomerPayBillOnline` in sandbox (shortcode `174379`) and `CustomerBuyGoodsOnline` in production; override with `CustomerPayBillOnline` for a Paybill |
-| `DARAJA_CALLBACK_SECRET` | Optional extra protection: appended as `?token=...` to the callback URL sent to Daraja and required on incoming callbacks |
-| `CALLBACK_TIMEOUT_SECONDS` | PENDING age after which reconciliation queries Daraja (default `60`) |
+| `PAYHERO_API_USERNAME` | PayHero API username (required unless `PAYHERO_API_TOKEN` is set; server-only) |
+| `PAYHERO_API_PASSWORD` | PayHero API password (required unless `PAYHERO_API_TOKEN` is set; server-only) |
+| `PAYHERO_API_TOKEN` | Optional alternative: base64 Basic token, with or without `Basic `; takes priority over username/password |
+| `PAYHERO_CHANNEL_ID` | Numeric PayHero Payment Channel ID from the dashboard (not the till/shortcode number) |
+| `PAYHERO_CALLBACK_URL` | Public HTTPS callback URL, e.g. `https://xelonmarkets.tech/api/callbacks/payhero` (required) |
+| `PAYHERO_BASE_URL` | Optional override; defaults to `https://backend.payhero.co.ke` and must be HTTPS |
+| `CALLBACK_TIMEOUT_SECONDS` | PENDING age after which reconciliation queries PayHero (default `60`) |
 | `PAYMENTS_API_KEY` | Shared secret for server-to-server payment API calls and the reconciler (`Authorization: Bearer <key>` or `x-api-key`) |
 | `PAYMENT_RECONCILE_INTERVAL_MS` | Reconciler interval (default `15000`) |
 | `PAYMENTS_APP_URL` | Optional base URL for the reconciler (default `http://127.0.0.1:${PORT}`) |
@@ -208,16 +205,18 @@ Copy [`.env.example`](.env.example) (or update `.env.local.example`) and fill in
 | `NEXT_PUBLIC_USD_KES_RATE` | Fixed USD→KES rate for crediting deposits and dual display (default `129`) |
 | `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Till number shown in the Manual Till Deposit form |
 
+The PayHero Service Wallet must have a balance; PayHero STK pushes fail when it is empty.
+
 ### Payment API
 
 | Endpoint | Auth | Purpose |
 | --- | --- | --- |
 | `POST /api/payments/stk-push` | Supabase session or `PAYMENTS_API_KEY` | Start an STK Push (`{ phone, amount, accountRef, description, idempotencyKey }`). Rate limited to 5 requests/minute per caller. Returns `201` for a new payment or `200` with `Idempotent-Replayed: true` for a replay. |
-| `GET /api/payments/:id` | Supabase session (owner) or `PAYMENTS_API_KEY` | Payment status, amount, phone, accountRef, M-Pesa receipt (when successful), result code/description, and timestamps. Never returns raw callback payloads or secrets. |
-| `POST /api/payments/:id/reconcile` | Supabase session (owner) or `PAYMENTS_API_KEY` | Query Daraja STK Query for this payment and apply any missed terminal result. Rate limited to 10/minute. |
+| `GET /api/payments/:id` | Supabase session (owner) or `PAYMENTS_API_KEY` | Payment status, amount, phone, accountRef, PayHero reference, M-Pesa receipt (when successful), result description, and timestamps. Never returns raw callback payloads or secrets. |
+| `POST /api/payments/:id/reconcile` | Supabase session (owner) or `PAYMENTS_API_KEY` | Query PayHero transaction status for this payment and apply any missed terminal result. Rate limited to 10/minute. |
 | `POST /api/payments/reconcile-pending` | `PAYMENTS_API_KEY` only | Sweep PENDING payments older than `CALLBACK_TIMEOUT_SECONDS` and reconcile each. Called by the background job. |
-| `POST /api/callbacks/mpesa` | Public (optional `?token=` when `DARAJA_CALLBACK_SECRET` is set) | Safaricom STK callback receiver. |
-| `GET /health` | Public | Returns `200` when config and database are reachable, `503` degraded otherwise. |
+| `POST /api/callbacks/payhero` | Public | PayHero payment callback receiver. |
+| `GET /health` | Public | Returns `200` when PayHero config and database are reachable, `503` degraded otherwise. |
 
 Internal deposit flows use `PaymentService` directly from [`app/actions/mpesa.ts`](app/actions/mpesa.ts); the HTTP endpoints are available for server-to-server integrations and manual testing.
 
@@ -229,12 +228,12 @@ Set `BASE_URL` to your origin (for example `http://localhost:3000` or `https://x
 # Health
 curl -s "$BASE_URL/health"
 
-# Start an STK Push (use a small integer amount in sandbox, e.g. 1-10 KES)
+# Start an STK Push (use a small integer amount, e.g. 1-10 KES)
 curl -s -X POST "$BASE_URL/api/payments/stk-push" \
   -H "Authorization: Bearer $PAYMENTS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "phone": "254708374149",
+    "phone": "2547XXXXXXXX",
     "amount": 10,
     "accountRef": "TEST-001",
     "description": "Xelon deposit",
@@ -259,57 +258,54 @@ curl -s -X POST "$BASE_URL/api/payments/reconcile-pending" \
 
 ### Callback JSON samples
 
-Successful STK callback (`ResultCode: 0`) — Safaricom sends the fields below; `Balance` may be omitted on some payloads:
+Successful PayHero callback (`status: true`):
 
 ```json
 {
-  "Body": {
-    "stkCallback": {
-      "MerchantRequestID": "29115-34620561-1",
-      "CheckoutRequestID": "ws_CO_191220261234567890",
-      "ResultCode": 0,
-      "ResultDesc": "The process has been successfully completed.",
-      "CallbackMetadata": {
-        "Item": [
-          { "Name": "Amount", "Value": 10 },
-          { "Name": "MpesaReceiptNumber", "Value": "QGH7TEST01" },
-          { "Name": "Balance", "Value": "0.00" },
-          { "Name": "TransactionDate", "Value": 20261227123045 },
-          { "Name": "PhoneNumber", "Value": 254708374149 }
-        ]
-      }
-    }
+  "status": true,
+  "response": {
+    "Amount": 10,
+    "MPESA_Reference": "QGH7TEST01",
+    "Transaction_Reference": "TXN-QGH7TEST01",
+    "User_Reference": "xel_0123456789abcdef0123456789abcdef",
+    "Transaction_Date": "2026-12-27 12:30:45",
+    "Source": "M-Pesa",
+    "channel_id": 12345,
+    "fee": 0
+  },
+  "forward_url": "https://xelonmarkets.tech/api/callbacks/payhero",
+  "sent_at": "2026-12-27T12:30:46.000Z"
+}
+```
+
+Failed PayHero callback (`status: false`, empty transaction references but `User_Reference` still present):
+
+```json
+{
+  "status": false,
+  "response": {
+    "Amount": 10,
+    "MPESA_Reference": "",
+    "Transaction_Reference": "",
+    "User_Reference": "xel_0123456789abcdef0123456789abcdef",
+    "Source": "M-Pesa",
+    "channel_id": 12345
   }
 }
 ```
 
-Failed or cancelled STK callback:
+A successful callback requires a receipt (`MPESA_Reference` or `Transaction_Reference`) and an exact amount match; otherwise the payment is marked `FAILED` without crediting. Failed callbacks are stored as `FAILED`. Simulate either sample locally against `/api/callbacks/payhero` (declare `Content-Type: application/json`); an unknown `User_Reference` is recorded in `callback_events` and acknowledged with `200`.
 
-```json
-{
-  "Body": {
-    "stkCallback": {
-      "MerchantRequestID": "29115-34620561-2",
-      "CheckoutRequestID": "ws_CO_191220261234567891",
-      "ResultCode": 1032,
-      "ResultDesc": "The user cancelled the request by pressing cancel button"
-    }
-  }
-}
-```
+### Testing PayHero
 
-`ResultCode` `1032` is stored as `CANCELLED`; other non-zero codes (for example `1` insufficient balance, `2001` wrong PIN) are stored as `FAILED` with `ResultDesc` preserved. Simulate either sample locally against `/api/callbacks/mpesa` (declare `Content-Type: application/json`); an unknown CheckoutRequestID is recorded in `callback_events` and acknowledged with `200`.
-
-### Sandbox testing
-
-1. Create a Daraja sandbox app at <https://developer.safaricom.co.ke>, enable **Lipa na M-Pesa Online (STK Push)**, and copy the sandbox consumer key, consumer secret, passkey, and shortcode into `.env.local`. Set `DARAJA_ENV=sandbox` and `DARAJA_CALLBACK_URL=https://<public-tunnel>/api/callbacks/mpesa`.
-2. Safaricom cannot reach localhost. Start the app (`npm run dev`), expose it with a public HTTPS tunnel (for example `ngrok http 3000` or `cloudflared tunnel --url http://localhost:3000`), and put the tunnel URL in `DARAJA_CALLBACK_URL`. Restart the dev server after editing `.env.local`.
-3. Run the migration and start the app with `SUPABASE_SERVICE_ROLE_KEY` and `PAYMENTS_API_KEY` set. Check `GET /health` returns `{"status":"ok", ...}`.
-4. Send a small sandbox STK Push (manual test: use Safaricom's sandbox test MSISDN `254708374149` and a small amount such as **KES 1–10** via the curl example above or the live deposit modal). Confirm the response includes `id`, `status: "PENDING"`, `checkoutRequestId`, and `merchantRequestId`.
-5. Complete/cancel the prompt on the test phone (or wait for the sandbox callback). Check `GET /api/payments/<id>` shows `SUCCESS` with `mpesaReceiptNumber`, or `FAILED`/`CANCELLED` with `resultCode` and `resultDescription`.
+1. Create a PayHero account, register/link your till (`179455` / Malihub Enterprises) as a Payment Channel in the dashboard, and confirm the Service Wallet has a balance. Copy the numeric **Payment Channel ID** (not the till number) and API username/password (or token) into `.env.local`. Set `PAYHERO_CALLBACK_URL` to a public HTTPS URL (use a tunnel such as ngrok/cloudflared for local tests, or the VPS domain).
+2. Safaricom/PayHero cannot reach localhost. Start the app (`npm run dev`), expose it with a public HTTPS tunnel, and put the tunnel URL in `PAYHERO_CALLBACK_URL`. Restart the dev server after editing `.env.local`.
+3. Run `supabase/payhero.sql` and start the app with `SUPABASE_SERVICE_ROLE_KEY` and `PAYMENTS_API_KEY` set. Check `GET /health` returns `{"status":"ok","provider":"payhero", ...}`.
+4. Send a small real STK Push (a small amount such as **KES 1–10**, using your own Safaricom number via the curl example above or the live deposit modal). Confirm the response includes `id`, `status: "PENDING"`, and `reference` (PayHero's reference).
+5. Complete/cancel the prompt on the phone. Check `GET /api/payments/<id>` shows `SUCCESS` with `mpesaReceiptNumber`, or `FAILED` with `resultDescription`. PayHero returns `QUEUED` on initiation, which is not success.
 6. Test idempotency by repeating the same `idempotencyKey` (expect `200` and `Idempotent-Replayed: true`) and by changing the amount with the same key (expect `409`). Post the same callback JSON twice and confirm the payment is only fulfilled once (`profiles.balance`/wallet credit changes once).
-7. Test missed callbacks by stopping callback delivery (or posting no callback), waiting past `CALLBACK_TIMEOUT_SECONDS`, then calling `POST /api/payments/<id>/reconcile` or `POST /api/payments/reconcile-pending` and confirming the payment reaches its Daraja state.
-8. Run the automated suite: `npm test` (mocked Daraja HTTP, callbacks, idempotency, reconciliation, validation). `npx tsc --noEmit` checks types.
+7. Test missed callbacks by posting no callback, waiting past `CALLBACK_TIMEOUT_SECONDS`, then calling `POST /api/payments/<id>/reconcile` or `POST /api/payments/reconcile-pending` and confirming the payment reaches its PayHero state.
+8. Run the automated suite: `npm test` (mocked PayHero HTTP, callbacks, idempotency, reconciliation, validation). `npx tsc --noEmit` checks types.
 
 ### Background reconciliation job
 
@@ -324,31 +320,31 @@ pm2 save
 
 The job logs structured JSON summaries (`checked`, `updated`, `pending`, `skipped`, `errors`, `timeoutSeconds`) and never logs the API key. Vercel cannot run this long-lived job; run it on the VPS or call `/api/payments/reconcile-pending` from an external cron with the API key.
 
-### Switching to production
+### Going live on the VPS
 
-1. In the Daraja portal, create/activate the production app, generate the production passkey for the live till, and copy the production consumer key/secret, shortcode (`DARAJA_SHORTCODE`), and passkey (`DARAJA_PASSKEY`).
-2. Set `DARAJA_ENV=production`, `DARAJA_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/mpesa` (HTTPS required), and all production Daraja values in the server's `.env.local`. Leave `DARAJA_TRANSACTION_TYPE` unset for the Buy Goods till default (`CustomerBuyGoodsOnline`), or set `CustomerPayBillOnline` if collecting through a Paybill.
-3. Confirm the callback URL is reachable from the public internet and nginx proxies `/api/callbacks/mpesa` to the app; do not enable any basic-auth/WAF challenge on that path.
-4. Run `npm install`, `npm run build`, and restart PM2 (`pm2 restart xelon --update-env`, plus `xelon-reconciler`). Check `GET https://xelonmarkets.tech/health`.
+1. In the PayHero dashboard, link the live till and confirm the numeric Payment Channel ID, API credentials, and funded Service Wallet.
+2. Set `PAYHERO_API_USERNAME`, `PAYHERO_API_PASSWORD` (or `PAYHERO_API_TOKEN`), `PAYHERO_CHANNEL_ID`, and `PAYHERO_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/payhero` (HTTPS required) in the server's `.env.local`.
+3. Confirm the callback URL is reachable from the public internet and nginx proxies `/api/callbacks/payhero` to the app; do not enable any basic-auth/WAF challenge on that path.
+4. Run `supabase/payhero.sql` once against the database, then `npm install`, `npm run build`, and restart PM2 (`pm2 restart xelon --update-env`, plus `xelon-reconciler`). Check `GET https://xelonmarkets.tech/health`.
 5. Make a small real deposit (for example KES 10), confirm the callback arrives, the payment becomes `SUCCESS` with a receipt, and `deposit_intents` reaches `completed` with the USD credit applied once.
 
 ### Assumptions and limitations
 
-- **Daraja field limits:** `payments.account_ref` and `description` store the full values, but Daraja's `AccountReference` (12 chars) and `TransactionDesc` (13 chars) are truncated at the API boundary. `deposit_intents.invoice_id` is longer than 12 chars; the callback/reconcile links intents by CheckoutRequestID first and falls back to the full `account_ref` (`invoice_id`) when the CheckoutRequestID write to the intent was missed.
-- **STK Query receipt:** Daraja's STK Push Query does not reliably return the M-Pesa receipt number. A payment reconciled to `SUCCESS` may initially have `mpesaReceiptNumber: null`; if a late callback arrives with the receipt, it is stored without crediting the deposit again. The deposit intent is credited once with the empty/available receipt.
-- **No blind STK Push retries:** transient OAuth and STK Query failures are retried with backoff (3 attempts), and a 401 refreshes the token once, but STK Push is never automatically retried after a network error/5xx because the prompt may already have been sent. Ambiguous failures are marked `FAILED`/returned as `DARAJA_ERROR` with `ambiguous: true`; use the same idempotency key to inspect the payment or reconcile it.
-- **Callback validation:** Safaricom does not sign STK callbacks. Protections are the unguessable CheckoutRequestID lookup, optional `DARAJA_CALLBACK_SECRET` token in the callback URL, MerchantRequestID match, exact amount match against the stored payment (and `finalize_deposit`'s ±1 KES tolerance), and idempotent status transitions. Keep the callback path free of extra auth layers that would block Safaricom.
-- **Amount/account matching:** callback success requires the callback amount to equal the stored payment amount and a receipt number; mismatches mark the payment and intent failed and never credit.
-- **In-memory state:** OAuth token caching and rate limiting are per Node process. Multiple app instances would have separate token caches/limits; move rate limiting to Redis/Postgres before horizontally scaling. The reconciler endpoint sweeps at most 50 stale payments per run.
-- **Auth model:** `POST /api/payments/stk-push`, `GET /api/payments/:id`, and `POST /api/payments/:id/reconcile` accept either a signed-in Supabase browser session (ownership enforced) or `PAYMENTS_API_KEY`; `/api/payments/reconcile-pending` requires the API key. Missing `DARAJA_*` / Supabase service config returns `503 CONFIGURATION_ERROR` and the deposit modal shows “M-Pesa STK Push is not configured yet.”
+- **Channel ID vs till:** `PAYHERO_CHANNEL_ID` is PayHero's numeric Payment Channel ID, never the till/shortcode number. The Service Wallet must be funded or STK pushes fail.
+- **Status lookup receipt:** PayHero's transaction-status response may not include a receipt. A payment reconciled to `SUCCESS` may initially have `mpesaReceiptNumber: null`; if a late callback arrives with the receipt, it is stored without crediting the deposit again. Receipt priority on status success: `third_party_reference`, `payment_reference`, `provider_reference`, `MPESA_Reference`; callback `MPESA_Reference` remains authoritative.
+- **No blind STK Push retries:** PayHero can block a phone/account after repeated failed or cancelled STK pushes, so STK Push is never automatically retried after a network error/timeout/429/5xx. Definite PayHero rejections mark the payment `FAILED`; ambiguous failures (and missing `reference`) leave the payment `PENDING` with its `external_reference` persisted so a late success callback can still credit. Use the same idempotency key to inspect the payment or reconcile it. Transaction-status queries retry transient network/429/5xx failures up to 3 attempts with backoff.
+- **Callback validation:** PayHero sends no documented callback signature. Protections are the unguessable persisted `external_reference` lookup (`User_Reference`), response shape validation, exact amount match against the stored payment (and `finalize_deposit`'s ±1 KES tolerance), idempotent terminal transitions, and raw callback storage. Keep the callback path free of extra auth layers that would block PayHero.
+- **Amount/account matching:** callback success requires the callback amount to equal the stored payment amount and a receipt number; mismatches mark the payment and intent failed and never credit. Status success verifies amount and, when present, `external_reference`.
+- **In-memory state:** rate limiting is per Node process. Multiple app instances would have separate limits; move rate limiting to Redis/Postgres before horizontally scaling. The reconciler endpoint sweeps at most 50 stale payments per run.
+- **Auth model:** `POST /api/payments/stk-push`, `GET /api/payments/:id`, and `POST /api/payments/:id/reconcile` accept either a signed-in Supabase browser session (ownership enforced) or `PAYMENTS_API_KEY`; `/api/payments/reconcile-pending` requires the API key. Missing `PAYHERO_*` / Supabase service config returns `503 CONFIGURATION_ERROR` and the deposit modal shows “M-Pesa STK Push is not configured yet.”
 - **Deposit intent lifecycle:** generic API payments created via `/api/payments/stk-push` do not necessarily have a `deposit_intents` row; they still transition to `SUCCESS` but no wallet credit is attempted. The website deposit flow always creates the intent first.
 - **`DATABASE_URL`:** listed for completeness/migration tooling; runtime code uses the Supabase REST API with `SUPABASE_SERVICE_ROLE_KEY`.
 - **Timeout:** `CALLBACK_TIMEOUT_SECONDS` controls when the reconciler considers a PENDING payment stale; the deposit modal's browser wait remains 60 seconds so slow confirmations can still complete via reconciliation without keeping the modal open.
-- No Paystack or gateway SDK is used; all Daraja calls are direct HTTPS requests with credentials from environment variables only.
+- All PayHero calls are direct HTTPS requests with Basic Auth from environment variables only; no gateway SDK is used.
 
 ### Manual till deposits (admin approval)
 
-The live deposit modal has two modes: **Instant STK Push** (Daraja, active when `DARAJA_*` variables are set) and **Manual Till Deposit**:
+The live deposit modal has two modes: **Instant STK Push** (PayHero, active when `PAYHERO_*` variables are set) and **Manual Till Deposit**:
 
 1. The customer sends money to the till (`NEXT_PUBLIC_MPESA_TILL_NUMBER`, account name “Malihub Enterprises”), then submits the amount and the M-Pesa receipt code in the deposit modal.
 2. [`submitManualDeposit`](app/actions/manual-deposit.ts) normalizes the code (uppercase, spaces removed), requires 8–12 letters/digits, and inserts a `pending` row in `manual_deposits`. The receipt column is unique, so a code can only be used once — duplicates get “This receipt code has already been used.”
@@ -391,7 +387,7 @@ Run [`supabase/kyc.sql`](supabase/kyc.sql) once (before `live-trading.sql`, sinc
 
 Put real values in `.env.local` (gitignored). In production, add the same variables under Vercel → Project → Settings → Environment Variables. Never prefix the service-role key with `NEXT_PUBLIC_`.
 
-Run the `deposit_intents` table and `finalize_deposit` function from `supabase/schema.sql` before the first live deposit. The file is idempotent; re-run it after pulling schema changes (it adds `deposit_intents.credit_amount`).
+Run the `deposit_intents` table and `finalize_deposit` function from `supabase/schema.sql` before the first live deposit, and run `supabase/payments.sql` plus `supabase/payhero.sql` for the payments tables and PayHero columns. The files are idempotent; re-run them after pulling schema changes.
 
 ### Deploying to a VPS with xelonmarkets.tech
 
@@ -400,7 +396,7 @@ The app and the price worker run on the same VPS. The app listens on `127.0.0.1:
 1. **DNS** — at your registrar, point the apex `A` record to the VPS IP (`191.215.47.158`) and create a `www` `CNAME` (or `A`) for the same host. Wait for propagation before requesting the certificate.
 2. **SSL** — `sudo certbot --nginx -d xelonmarkets.tech -d www.xelonmarkets.tech --redirect`.
 3. **nginx** — set `server_name xelonmarkets.tech www.xelonmarkets.tech;` and proxy `/` to `http://127.0.0.1:3000` with `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. Add `client_max_body_size 24m;` so three KYC photos (up to 8 MB each) can be uploaded. Reload with `sudo nginx -t && sudo systemctl reload nginx`.
-4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too), the `DARAJA_*` variables (`DARAJA_ENV=production`, consumer key/secret, shortcode, passkey, `DARAJA_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/mpesa`, optional transaction type/base URL/callback secret), `CALLBACK_TIMEOUT_SECONDS`, and `PAYMENTS_API_KEY`. Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon xelon-worker xelon-reconciler --update-env` (or the matching PM2 app names). Run `supabase/payments.sql` once against the database.
+4. **Environment** — on the VPS set `NEXT_PUBLIC_APP_URL=https://xelonmarkets.tech`, `NEXT_PUBLIC_DATA_MODE=live`, the Supabase keys, `SUPABASE_SERVICE_ROLE_KEY` (the worker needs it too), the `PAYHERO_*` variables (`PAYHERO_API_USERNAME`/`PAYHERO_API_PASSWORD` or optional `PAYHERO_API_TOKEN`, numeric `PAYHERO_CHANNEL_ID`, `PAYHERO_CALLBACK_URL=https://xelonmarkets.tech/api/callbacks/payhero`, optional `PAYHERO_BASE_URL=https://backend.payhero.co.ke`), `CALLBACK_TIMEOUT_SECONDS`, and `PAYMENTS_API_KEY`. Rebuild after changing `NEXT_PUBLIC_*` values, then `pm2 restart xelon xelon-worker xelon-reconciler --update-env` (or the matching PM2 app names). Run `supabase/payments.sql` and `supabase/payhero.sql` against the database.
 5. **Supabase Auth** — set Site URL to `https://xelonmarkets.tech` and add `https://xelonmarkets.tech/auth/callback` to Redirect URLs.
 6. **Email** — verify `xelonmarkets.tech` in Resend, then set `CONTACT_FROM_EMAIL="Xelon Market <support.xelonmarkets@xelonmarkets.tech>"` and keep `CONTACT_TO_EMAIL=support.xelonmarkets@xelonmarkets.tech`. Add the Resend DNS records (SPF/DKIM) at the same registrar.
 7. **Processes** — `pm2 start npm --name xelon-app -- start` for the web app, `pm2 start scripts/trading-worker.mjs --name xelon-worker --update-env` for quotes and order processing, and `pm2 start scripts/payments-reconciler.mjs --name xelon-reconciler --update-env` for missed-callback reconciliation; `pm2 save`.
@@ -415,9 +411,10 @@ Add these under Vercel → Project → Settings → Environment Variables (Produ
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Publishable / anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only secret key (never `NEXT_PUBLIC_`) |
 | `NEXT_PUBLIC_DATA_MODE` | `live` (or `demo`) |
-| `DARAJA_ENV`, `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_SHORTCODE`, `DARAJA_PASSKEY` | Safaricom Daraja production credentials (server-only; sandbox values will not work in production) |
-| `DARAJA_CALLBACK_URL` | `https://your-domain/api/callbacks/mpesa` (public HTTPS; required) |
-| `DARAJA_BASE_URL`, `DARAJA_TRANSACTION_TYPE`, `DARAJA_CALLBACK_SECRET` | Optional overrides (`CustomerPayBillOnline` sandbox / `CustomerBuyGoodsOnline` production default; callback token) |
+| `PAYHERO_API_USERNAME`, `PAYHERO_API_PASSWORD` | PayHero API credentials (server-only); alternatively set `PAYHERO_API_TOKEN` to a Basic token |
+| `PAYHERO_CHANNEL_ID` | Numeric Payment Channel ID from the PayHero dashboard (not the till/shortcode) |
+| `PAYHERO_CALLBACK_URL` | `https://your-domain/api/callbacks/payhero` (public HTTPS; required) |
+| `PAYHERO_API_TOKEN`, `PAYHERO_BASE_URL` | Optional overrides (Basic token takes priority over username/password; default base URL `https://backend.payhero.co.ke`) |
 | `CALLBACK_TIMEOUT_SECONDS` | `60` (or your reconciliation threshold) |
 | `PAYMENTS_API_KEY` | Long random server-to-server key for payment endpoints and the reconciler |
 | `NEXT_PUBLIC_APP_URL` | `https://your-domain` |
@@ -425,22 +422,22 @@ Add these under Vercel → Project → Settings → Environment Variables (Produ
 | `NEXT_PUBLIC_MPESA_TILL_NUMBER` | Your till number for manual deposits |
 | `RESEND_API_KEY`, `CONTACT_FROM_EMAIL`, `CONTACT_TO_EMAIL` | Contact form delivery |
 
-- `DARAJA_CALLBACK_URL` must be set explicitly to a public HTTPS URL that reaches the app. Disable Vercel **Deployment Protection** for the domain you test — protected deployments answer `401` and callback deliveries fail.
+- `PAYHERO_CALLBACK_URL` must be set explicitly to a public HTTPS URL that reaches the app. Disable Vercel **Deployment Protection** for the domain you test — protected deployments answer `401` and callback deliveries fail. Keep the PayHero Service Wallet funded or STK pushes fail to prompt.
 - Add the deployed origin to Supabase → Authentication → URL Configuration (Site URL and Redirect URLs) so email links point at the right domain.
 - On Vercel, schedule `POST /api/payments/reconcile-pending` with `Authorization: Bearer $PAYMENTS_API_KEY` from an external cron (for example every minute); long-running PM2 jobs cannot run there. On the VPS run `scripts/payments-reconciler.mjs` under PM2.
-- Redeploy after changing any `NEXT_PUBLIC_*` variable: those are inlined at build time. Changing `DARAJA_*` or `PAYMENTS_API_KEY` only needs a restart/redeploy of the app environment.
+- Redeploy after changing any `NEXT_PUBLIC_*` variable: those are inlined at build time. Changing `PAYHERO_*` or `PAYMENTS_API_KEY` only needs a restart/redeploy of the app environment.
 
 ### Rotating credentials
 
-Update the rotated value (Daraja consumer key/secret, passkey, shortcode, `DARAJA_CALLBACK_SECRET`, or `PAYMENTS_API_KEY`) in the server's `.env.local` and restart the app and reconciler promptly. In-flight PENDING payments remain safe: their callbacks are matched by CheckoutRequestID and any missed ones are reconciled with the new credentials. If `DARAJA_CALLBACK_SECRET` changes, Safaricom will deliver new callbacks with the new token, but any callback already queued with the old token will receive `401` and be recovered by reconciliation.
+Update the rotated value (PayHero API username/password, `PAYHERO_API_TOKEN`, `PAYHERO_CHANNEL_ID`, or `PAYMENTS_API_KEY`) in the server's `.env.local` and restart the app and reconciler promptly. In-flight PENDING payments remain safe: their callbacks are matched by the persisted `external_reference` and any missed ones are reconciled with the new credentials. Rotating credentials does not invalidate the per-payment external references already sent to PayHero; callbacks queued before the restart are still processed.
 
 ### Security notes
 
-- Secrets and passkeys are read only from environment variables and never hardcoded; consumer secrets, passkeys, OAuth bearer tokens, and PINs are never logged. Phone numbers are masked in structured logs.
-- The callback is public because Safaricom does not sign STK callbacks. Protections: CheckoutRequestID lookup, optional `DARAJA_CALLBACK_SECRET` token, MerchantRequestID check, exact amount check, callback event logging, idempotent status transitions, and `finalize_deposit`'s amount check.
-- `finalize_deposit` is `security definer` with `EXECUTE` revoked from `anon`/`authenticated` — only the service role (server) can credit balances. The new `payments`, `idempotency_keys`, and `callback_events` tables have RLS enabled with no browser policies.
+- Secrets and passkeys are read only from environment variables and never hardcoded; PayHero credentials, Basic auth headers/tokens, and PINs are never logged. Phone numbers are masked in structured logs.
+- The callback is public because PayHero does not sign STK callbacks. Protections: unguessable per-payment `external_reference` lookup, response shape validation, exact amount check, callback event logging, idempotent status transitions, and `finalize_deposit`'s amount check. Unknown references are stored and acknowledged without changing any payment.
+- `finalize_deposit` is `security definer` with `EXECUTE` revoked from `anon`/`authenticated` — only the service role (server) can credit balances. The `payments`, `idempotency_keys`, and `callback_events` tables have RLS enabled with no browser policies.
 - Payment API endpoints require a Supabase session or `PAYMENTS_API_KEY`; payment creation is rate limited to 5/minute per caller and reconcile to 10/minute. The website deposit action is limited to 3 attempts per user per 10 minutes in memory; move these limits to a shared store before running multiple app instances.
-- All Daraja/base/callback URLs require HTTPS. Request bodies are validated for type, integers, bounds, and control characters; error responses share a consistent `{ error: { code, message, details? }, requestId }` shape.
+- All PayHero/base/callback URLs require HTTPS. Request bodies are validated for type, integers, bounds, and control characters; error responses share a consistent `{ error: { code, message, details? }, requestId }` shape.
 
 ---
 
@@ -484,7 +481,7 @@ The UI ships with a persisted light and dark theme, implemented with [`next-them
 
 ```
 app/
-  api/callbacks/mpesa/route.ts  # public Safaricom Daraja STK callback receiver
+  api/callbacks/payhero/route.ts # public PayHero STK callback receiver
   api/payments/stk-push/route.ts          # POST start an STK Push
   api/payments/[id]/route.ts              # GET payment status
   api/payments/[id]/reconcile/route.ts    # POST reconcile one payment
@@ -513,7 +510,7 @@ lib/
   auth/                         # error mapping + redirect sanitizing
   hooks/                        # useMarketData/useExecution/useAccount + news, calendar, storage, flash
   kyc/                          # shared limits/labels, image stats, browser scanner
-  payments/                     # Daraja STK Push service: config, client, validation, repository, callbacks
+  payments/                     # PayHero STK Push service: config, client, validation, repository, callbacks
   services/                     # typed adapters: types.ts, index.ts, demo/, live/
   mock/                         # markets, account, OHLC
   trading/                      # types + pip/margin/P&L math
@@ -524,7 +521,7 @@ scripts/
   trading-worker.mjs            # Deriv quotes + order processing
   payments-reconciler.mjs       # background missed-callback reconciliation
 tests/
-  payments/                     # Vitest suites and in-memory repository/Daraja fakes
+  payments/                     # Vitest suites and in-memory repository/PayHero fakes
 supabase/
   schema.sql
   manual-deposits.sql
@@ -533,6 +530,7 @@ supabase/
   live-trading.sql
   kyc.sql
   payments.sql
+  payhero.sql
 proxy.ts
 ```
 

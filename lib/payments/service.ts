@@ -1,19 +1,17 @@
+import { randomUUID } from "node:crypto";
+
 import type { PaymentConfig } from "./config";
-import {
-  isMpesaCallbackPayload,
-  parseCallbackMetadata,
-  statusFromResultCode,
-} from "./callback";
-import { DarajaApiError, PaymentError } from "./errors";
+import { isPayHeroCallbackPayload, parsePayHeroCallback } from "./callback";
+import { PayHeroApiError, PaymentError } from "./errors";
 import { createLogger } from "./logger";
 import { maskPhone } from "./phone";
 import type { PaymentRepository } from "./repository";
 import type {
   CallbackResult,
-  DarajaGateway,
   FinalizeDepositOutcome,
   LogFields,
   Logger,
+  PayHeroGateway,
   Payment,
   PaymentTerminalPatch,
   ReconcileResult,
@@ -28,7 +26,7 @@ import {
 
 export type PaymentServiceDeps = {
   config: PaymentConfig;
-  daraja: DarajaGateway;
+  payhero: PayHeroGateway;
   repository: PaymentRepository;
   clock?: () => number;
   logger?: Logger;
@@ -43,16 +41,20 @@ type TerminalUpdate = {
   changed: boolean;
 };
 
+function generateExternalReference(): string {
+  return `xel_${randomUUID().replace(/-/g, "")}`;
+}
+
 export class PaymentService {
   private readonly config: PaymentConfig;
-  private readonly daraja: DarajaGateway;
+  private readonly payhero: PayHeroGateway;
   private readonly repository: PaymentRepository;
   private readonly clock: () => number;
   private readonly logger: Logger;
 
   constructor(deps: PaymentServiceDeps) {
     this.config = deps.config;
-    this.daraja = deps.daraja;
+    this.payhero = deps.payhero;
     this.repository = deps.repository;
     this.clock = deps.clock ?? Date.now;
     this.logger =
@@ -81,11 +83,14 @@ export class PaymentService {
       return {
         code: error.code,
         message: error.message,
-        ...(error instanceof DarajaApiError && error.errorCode
+        ...(error instanceof PayHeroApiError && error.errorCode
           ? { providerCode: error.errorCode }
           : {}),
-        ...(error instanceof DarajaApiError && error.providerStatus
+        ...(error instanceof PayHeroApiError && error.providerStatus
           ? { providerStatus: error.providerStatus }
+          : {}),
+        ...(error instanceof PayHeroApiError && error.ambiguous
+          ? { ambiguous: true }
           : {}),
       };
     }
@@ -110,8 +115,10 @@ export class PaymentService {
     }
 
     const createdAt = this.nowIso();
+    const externalReference = generateExternalReference();
     const payment = await this.repository.createPayment({
       userId: context.userId ?? null,
+      externalReference,
       phone: input.phone,
       amount: input.amount,
       accountRef: input.accountRef,
@@ -150,21 +157,21 @@ export class PaymentService {
       return this.replayExisting(raced, requestHash, context);
     }
 
-    let darajaResponse;
+    let payheroResponse;
     try {
-      darajaResponse = await this.daraja.stkPush({
+      payheroResponse = await this.payhero.stkPush({
         phone: input.phone,
         amount: input.amount,
-        accountRef: input.accountRef,
-        description: input.description,
+        externalReference,
       });
-      if (
-        !darajaResponse.checkoutRequestId ||
-        !darajaResponse.merchantRequestId
-      ) {
-        throw new DarajaApiError(
-          "Daraja STK Push response was missing transaction identifiers.",
-          { errorCode: "INVALID_RESPONSE" },
+      if (!payheroResponse.reference.trim()) {
+        throw new PayHeroApiError(
+          "PayHero STK Push response was missing the payment reference.",
+          {
+            errorCode: "INVALID_RESPONSE",
+            retryable: true,
+            ambiguous: true,
+          },
         );
       }
     } catch (error) {
@@ -176,9 +183,13 @@ export class PaymentService {
               500,
               "Could not start the payment.",
             );
-      await this.markInitiationFailed(payment.id, failure, context);
+      const ambiguous =
+        failure instanceof PayHeroApiError && failure.ambiguous;
+      if (!ambiguous) {
+        await this.markInitiationFailed(payment.id, failure, context);
+      }
       this.logFor(context).warn(
-        "stk_push.failed",
+        ambiguous ? "stk_push.ambiguous_failure" : "stk_push.failed",
         this.fields(context, {
           paymentId: payment.id,
           amount: input.amount,
@@ -191,26 +202,24 @@ export class PaymentService {
 
     let updated: Payment;
     try {
-      updated = await this.repository.attachDarajaIds(
+      updated = await this.repository.attachProviderReference(
         payment.id,
-        darajaResponse.merchantRequestId,
-        darajaResponse.checkoutRequestId,
+        payheroResponse.reference,
         this.nowIso(),
       );
     } catch (error) {
       this.logFor(context).error(
-        "stk_push.persist_ids_failed",
+        "stk_push.persist_reference_failed",
         this.fields(context, {
           paymentId: payment.id,
-          checkoutRequestId: darajaResponse.checkoutRequestId,
-          merchantRequestId: darajaResponse.merchantRequestId,
+          providerReference: payheroResponse.reference,
           ...this.describeError(error),
         }),
       );
       throw new PaymentError(
         "INTERNAL_ERROR",
         500,
-        "The M-Pesa prompt was sent, but its reference could not be saved. Reuse the same idempotency key to inspect the payment.",
+        "The M-Pesa prompt was sent, but its payment reference could not be saved. Reuse the same idempotency key to inspect the payment.",
       );
     }
 
@@ -218,8 +227,7 @@ export class PaymentService {
       "stk_push.accepted",
       this.fields(context, {
         paymentId: updated.id,
-        checkoutRequestId: updated.checkoutRequestId,
-        merchantRequestId: updated.merchantRequestId,
+        providerReference: updated.providerReference,
         amount: updated.amount,
         phone: maskPhone(updated.phone),
       }),
@@ -258,7 +266,7 @@ export class PaymentService {
       "stk_push.idempotent_replay",
       this.fields(context, {
         paymentId: payment.id,
-        checkoutRequestId: payment.checkoutRequestId,
+        providerReference: payment.providerReference,
         status: payment.status,
       }),
     );
@@ -273,7 +281,6 @@ export class PaymentService {
     try {
       await this.repository.updatePaymentIfPending(paymentId, {
         status: "FAILED",
-        resultCode: null,
         resultDesc: failure.message.slice(0, 500),
         mpesaReceipt: null,
         rawCallback: null,
@@ -301,10 +308,10 @@ export class PaymentService {
     return payment;
   }
 
-  async getPaymentByCheckoutRequestId(
-    checkoutRequestId: string,
+  async getPaymentByProviderReference(
+    providerReference: string,
   ): Promise<Payment | null> {
-    return this.repository.getPaymentByCheckoutRequestId(checkoutRequestId);
+    return this.repository.getPaymentByProviderReference(providerReference);
   }
 
   private async updateTerminal(
@@ -326,14 +333,14 @@ export class PaymentService {
   }
 
   private async safeMarkDepositFailed(
-    checkoutRequestId: string,
+    providerReference: string | null,
     reason: string,
     context?: RequestContext,
     accountRef?: string,
   ): Promise<void> {
     try {
       await this.repository.markDepositFailed(
-        checkoutRequestId,
+        providerReference,
         reason,
         accountRef,
       );
@@ -341,7 +348,7 @@ export class PaymentService {
       this.logFor(context).error(
         "deposit.mark_failed_error",
         this.fields(context, {
-          checkoutRequestId,
+          providerReference,
           ...this.describeError(error),
         }),
       );
@@ -356,7 +363,7 @@ export class PaymentService {
     // Any repository/SQL failure propagates so the callback can be retried and
     // reconcile can try again; finalize_deposit itself is idempotent.
     return this.repository.finalizeDeposit({
-      checkoutRequestId: payment.checkoutRequestId ?? "",
+      providerReference: payment.providerReference,
       receipt,
       amount,
       accountRef: payment.accountRef,
@@ -367,38 +374,40 @@ export class PaymentService {
     rawPayload: unknown,
     context: RequestContext = {},
   ): Promise<CallbackResult> {
-    if (!isMpesaCallbackPayload(rawPayload)) {
+    if (!isPayHeroCallbackPayload(rawPayload)) {
       throw new PaymentError(
         "VALIDATION_ERROR",
         400,
-        "Invalid M-Pesa callback payload.",
+        "Invalid PayHero callback payload.",
       );
     }
 
-    const callback = rawPayload.Body.stkCallback;
-    const checkoutRequestId = callback.CheckoutRequestID;
+    const callback = parsePayHeroCallback(rawPayload);
+    const externalReference = callback.externalReference;
     const receivedAt = this.nowIso();
     const payment =
-      await this.repository.getPaymentByCheckoutRequestId(checkoutRequestId);
+      await this.repository.getPaymentByExternalReference(externalReference);
 
     if (!payment) {
       await this.repository.insertCallbackEvent({
         paymentId: null,
-        checkoutRequestId,
+        externalReference,
+        providerReference: callback.receipt,
         payload: rawPayload,
         receivedAt,
         processedAt: receivedAt,
       });
       this.logFor(context).warn(
-        "callback.unknown_checkout",
-        this.fields(context, { checkoutRequestId }),
+        "callback.unknown_reference",
+        this.fields(context, { externalReference }),
       );
-      return { outcome: "unknown_checkout", payment: null, duplicate: false };
+      return { outcome: "unknown_reference", payment: null, duplicate: false };
     }
 
     const eventId = await this.repository.insertCallbackEvent({
       paymentId: payment.id,
-      checkoutRequestId,
+      externalReference,
+      providerReference: callback.receipt,
       payload: rawPayload,
       receivedAt,
       processedAt: null,
@@ -408,74 +417,60 @@ export class PaymentService {
     const baseFields = (extra: LogFields = {}) =>
       this.fields(context, {
         paymentId: payment.id,
-        checkoutRequestId,
-        resultCode: callback.ResultCode,
+        providerReference: payment.providerReference,
+        callbackStatus: callback.status,
         ...extra,
       });
-
-    if (
-      payment.merchantRequestId &&
-      callback.MerchantRequestID !== payment.merchantRequestId
-    ) {
-      await this.repository.markCallbackEventProcessed(eventId, this.nowIso());
-      log.warn(
-        "callback.merchant_mismatch",
-        baseFields({ expectedMerchantRequestId: payment.merchantRequestId }),
-      );
-      return { outcome: "ignored", payment, duplicate: false };
-    }
-
-    const metadata = parseCallbackMetadata(callback);
 
     if (payment.status !== "PENDING") {
       let current = payment;
       if (
         payment.status === "SUCCESS" &&
-        callback.ResultCode === 0 &&
-        metadata.receipt &&
+        callback.status &&
+        callback.receipt &&
         !payment.mpesaReceipt
       ) {
         await this.repository.storeLateReceipt(
           payment.id,
-          checkoutRequestId,
-          metadata.receipt,
+          payment.providerReference,
+          payment.accountRef,
+          callback.receipt,
           this.nowIso(),
         );
         current = {
           ...payment,
-          mpesaReceipt: metadata.receipt,
+          mpesaReceipt: callback.receipt,
           updatedAt: this.nowIso(),
         };
         log.info("callback.late_receipt_stored", baseFields());
       }
       await this.repository.markCallbackEventProcessed(eventId, this.nowIso());
-      log.info(
-        "callback.duplicate",
-        baseFields({ status: current.status }),
-      );
+      log.info("callback.duplicate", baseFields({ status: current.status }));
       return { outcome: "duplicate", payment: current, duplicate: true };
     }
 
-    if (callback.ResultCode === 0) {
-      if (metadata.amount === null || !metadata.receipt) {
-        const reason = !metadata.receipt
+    if (callback.status) {
+      if (callback.amount === null || !callback.receipt) {
+        const reason = !callback.receipt
           ? "Callback missing M-Pesa receipt number."
           : "Callback missing payment amount.";
         const update = await this.updateTerminal(payment, {
           status: "FAILED",
-          resultCode: 0,
           resultDesc: reason,
           mpesaReceipt: null,
           rawCallback: rawPayload,
           updatedAt: this.nowIso(),
         });
         await this.safeMarkDepositFailed(
-          checkoutRequestId,
+          payment.providerReference,
           reason,
           context,
           payment.accountRef,
         );
-        await this.repository.markCallbackEventProcessed(eventId, this.nowIso());
+        await this.repository.markCallbackEventProcessed(
+          eventId,
+          this.nowIso(),
+        );
         log.warn(
           "callback.incomplete_success",
           baseFields({ status: update.payment.status }),
@@ -487,28 +482,30 @@ export class PaymentService {
         };
       }
 
-      if (metadata.amount !== payment.amount) {
-        const reason = `Amount mismatch: callback reported KES ${metadata.amount}, expected KES ${payment.amount}.`;
+      if (callback.amount !== payment.amount) {
+        const reason = `Amount mismatch: callback reported KES ${callback.amount}, expected KES ${payment.amount}.`;
         const update = await this.updateTerminal(payment, {
           status: "FAILED",
-          resultCode: 0,
           resultDesc: reason,
           mpesaReceipt: null,
           rawCallback: rawPayload,
           updatedAt: this.nowIso(),
         });
         await this.safeMarkDepositFailed(
-          checkoutRequestId,
+          payment.providerReference,
           reason,
           context,
           payment.accountRef,
         );
-        await this.repository.markCallbackEventProcessed(eventId, this.nowIso());
+        await this.repository.markCallbackEventProcessed(
+          eventId,
+          this.nowIso(),
+        );
         log.warn(
           "callback.amount_mismatch",
           baseFields({
             expectedAmount: payment.amount,
-            callbackAmount: metadata.amount,
+            callbackAmount: callback.amount,
           }),
         );
         return {
@@ -520,21 +517,23 @@ export class PaymentService {
 
       const outcome = await this.safeFinalizeDeposit(
         payment,
-        metadata.receipt,
-        metadata.amount,
+        callback.receipt,
+        callback.amount,
       );
       if (outcome === "mismatch") {
         const reason =
           "Payment amount did not match the stored deposit intent.";
         const update = await this.updateTerminal(payment, {
           status: "FAILED",
-          resultCode: 0,
           resultDesc: reason,
           mpesaReceipt: null,
           rawCallback: rawPayload,
           updatedAt: this.nowIso(),
         });
-        await this.repository.markCallbackEventProcessed(eventId, this.nowIso());
+        await this.repository.markCallbackEventProcessed(
+          eventId,
+          this.nowIso(),
+        );
         log.warn(
           "callback.deposit_mismatch",
           baseFields({ status: update.payment.status }),
@@ -548,10 +547,8 @@ export class PaymentService {
 
       const update = await this.updateTerminal(payment, {
         status: "SUCCESS",
-        resultCode: callback.ResultCode,
-        resultDesc:
-          callback.ResultDesc.trim() || "The process has been successfully completed.",
-        mpesaReceipt: metadata.receipt,
+        resultDesc: "Payment completed.",
+        mpesaReceipt: callback.receipt,
         rawCallback: rawPayload,
         updatedAt: this.nowIso(),
       });
@@ -566,7 +563,7 @@ export class PaymentService {
           }),
         );
         return {
-          outcome: update.payment.status === "CANCELLED" ? "cancelled" : "failed",
+          outcome: "failed",
           payment: update.payment,
           duplicate: false,
         };
@@ -576,7 +573,7 @@ export class PaymentService {
         "callback.success",
         baseFields({
           status: update.payment.status,
-          receipt: metadata.receipt,
+          receipt: callback.receipt,
           depositOutcome: outcome,
           duplicate: !update.changed,
         }),
@@ -588,16 +585,10 @@ export class PaymentService {
       };
     }
 
-    const terminalStatus = statusFromResultCode(callback.ResultCode);
-    const resultDesc =
-      callback.ResultDesc.trim() ||
-      (terminalStatus === "CANCELLED"
-        ? "Request cancelled by user."
-        : "Payment failed.");
+    const reason = "Payment was not completed.";
     const update = await this.updateTerminal(payment, {
-      status: terminalStatus,
-      resultCode: callback.ResultCode,
-      resultDesc,
+      status: "FAILED",
+      resultDesc: reason,
       mpesaReceipt: null,
       rawCallback: rawPayload,
       updatedAt: this.nowIso(),
@@ -605,8 +596,8 @@ export class PaymentService {
 
     if (update.payment.status !== "SUCCESS") {
       await this.safeMarkDepositFailed(
-        checkoutRequestId,
-        resultDesc,
+        payment.providerReference,
+        reason,
         context,
         payment.accountRef,
       );
@@ -621,18 +612,18 @@ export class PaymentService {
       }),
     );
     return {
-      outcome: terminalStatus === "CANCELLED" ? "cancelled" : "failed",
+      outcome: update.payment.status === "SUCCESS" ? "duplicate" : "failed",
       payment: update.payment,
       duplicate: !update.changed,
     };
   }
 
-  async reconcileByCheckoutRequestId(
-    checkoutRequestId: string,
+  async reconcileByProviderReference(
+    providerReference: string,
     context: RequestContext = {},
   ): Promise<ReconcileResult | null> {
     const payment =
-      await this.repository.getPaymentByCheckoutRequestId(checkoutRequestId);
+      await this.repository.getPaymentByProviderReference(providerReference);
     if (!payment) {
       return null;
     }
@@ -649,27 +640,74 @@ export class PaymentService {
     if (payment.status !== "PENDING") {
       return { payment, changed: false, queryState: "TERMINAL" };
     }
-    if (!payment.checkoutRequestId) {
+    if (!payment.providerReference) {
       throw new PaymentError(
         "PAYMENT_NOT_READY",
         409,
-        "Payment has no CheckoutRequestID to query yet.",
+        "Payment has no PayHero reference to query yet.",
       );
     }
 
-    const query = await this.daraja.stkQuery(payment.checkoutRequestId);
+    const query = await this.payhero.transactionStatus(
+      payment.providerReference,
+    );
     if (query.state === "PENDING") {
       log.info(
         "payment.reconcile_pending",
         this.fields(context, {
           paymentId: payment.id,
-          checkoutRequestId: payment.checkoutRequestId,
+          providerReference: payment.providerReference,
         }),
       );
       return { payment, changed: false, queryState: "PENDING" };
     }
 
     if (query.state === "SUCCESS") {
+      if (
+        query.externalReference &&
+        payment.externalReference &&
+        query.externalReference !== payment.externalReference
+      ) {
+        throw new PayHeroApiError(
+          "PayHero status response did not match this payment.",
+          {
+            providerStatus: 200,
+            errorCode: "REFERENCE_MISMATCH",
+          },
+        );
+      }
+
+      if (query.amount !== null && query.amount !== payment.amount) {
+        const reason = `Amount mismatch: PayHero reported KES ${query.amount}, expected KES ${payment.amount}.`;
+        const update = await this.updateTerminal(payment, {
+          status: "FAILED",
+          resultDesc: reason,
+          mpesaReceipt: null,
+          rawCallback: null,
+          updatedAt: this.nowIso(),
+        });
+        await this.safeMarkDepositFailed(
+          payment.providerReference,
+          reason,
+          context,
+          payment.accountRef,
+        );
+        log.warn(
+          "payment.reconcile_amount_mismatch",
+          this.fields(context, {
+            paymentId: payment.id,
+            providerReference: payment.providerReference,
+            expectedAmount: payment.amount,
+            providerAmount: query.amount,
+          }),
+        );
+        return {
+          payment: update.payment,
+          changed: update.changed,
+          queryState: "FAILED",
+        };
+      }
+
       const receipt = query.receipt?.trim() || null;
       const outcome = await this.safeFinalizeDeposit(
         payment,
@@ -677,16 +715,13 @@ export class PaymentService {
         payment.amount,
       );
 
-      const resultDesc =
-        query.resultDesc.trim() ||
-        "The process has been successfully completed.";
+      const resultDesc = query.resultDesc.trim() || "Payment completed.";
 
       if (outcome === "mismatch") {
         const reason =
           "Payment amount did not match the stored deposit intent.";
         const update = await this.updateTerminal(payment, {
           status: "FAILED",
-          resultCode: query.resultCode,
           resultDesc: reason,
           mpesaReceipt: null,
           rawCallback: null,
@@ -696,7 +731,7 @@ export class PaymentService {
           "payment.reconcile_mismatch",
           this.fields(context, {
             paymentId: payment.id,
-            checkoutRequestId: payment.checkoutRequestId,
+            providerReference: payment.providerReference,
             status: update.payment.status,
           }),
         );
@@ -709,7 +744,6 @@ export class PaymentService {
 
       const update = await this.updateTerminal(payment, {
         status: "SUCCESS",
-        resultCode: query.resultCode,
         resultDesc,
         mpesaReceipt: receipt,
         rawCallback: null,
@@ -729,7 +763,7 @@ export class PaymentService {
           "payment.reconciled",
           this.fields(context, {
             paymentId: payment.id,
-            checkoutRequestId: payment.checkoutRequestId,
+            providerReference: payment.providerReference,
             queryState: "SUCCESS",
             changed: update.changed,
           }),
@@ -742,14 +776,9 @@ export class PaymentService {
       };
     }
 
-    const resultDesc =
-      query.resultDesc.trim() ||
-      (query.state === "CANCELLED"
-        ? "Request cancelled by user."
-        : "Payment failed.");
+    const resultDesc = query.resultDesc.trim() || "Payment was not completed.";
     const update = await this.updateTerminal(payment, {
-      status: query.state,
-      resultCode: query.resultCode,
+      status: "FAILED",
       resultDesc,
       mpesaReceipt: null,
       rawCallback: null,
@@ -757,7 +786,7 @@ export class PaymentService {
     });
     if (update.payment.status !== "SUCCESS") {
       await this.safeMarkDepositFailed(
-        payment.checkoutRequestId,
+        payment.providerReference,
         resultDesc,
         context,
         payment.accountRef,
@@ -767,15 +796,15 @@ export class PaymentService {
       "payment.reconciled",
       this.fields(context, {
         paymentId: payment.id,
-        checkoutRequestId: payment.checkoutRequestId,
-        queryState: query.state,
+        providerReference: payment.providerReference,
+        queryState: "FAILED",
         changed: update.changed,
       }),
     );
     return {
       payment: update.payment,
       changed: update.changed,
-      queryState: query.state,
+      queryState: "FAILED",
     };
   }
 
@@ -799,10 +828,10 @@ export class PaymentService {
     const log = this.logFor(context);
 
     for (const payment of payments) {
-      if (!payment.checkoutRequestId) {
+      if (!payment.providerReference) {
         summary.skipped += 1;
         log.warn(
-          "reconcile.job_skipped_no_checkout",
+          "reconcile.job_skipped_no_reference",
           this.fields(context, { paymentId: payment.id }),
         );
         continue;
@@ -822,7 +851,7 @@ export class PaymentService {
           "reconcile.job_item_failed",
           this.fields(context, {
             paymentId: payment.id,
-            checkoutRequestId: payment.checkoutRequestId,
+            providerReference: payment.providerReference,
             ...this.describeError(error),
           }),
         );

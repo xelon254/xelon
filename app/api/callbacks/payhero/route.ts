@@ -8,16 +8,15 @@ import {
 } from "@/lib/payments/http";
 import { getPaymentService } from "@/lib/payments/instance";
 import { createLogger } from "@/lib/payments/logger";
-import { isCallbackTokenValid } from "@/lib/payments/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Public Safaricom Daraja STK callback. Safaricom calls no signature header;
- * set DARAJA_CALLBACK_SECRET to require the secret ?token=... query parameter
- * that loadPaymentConfig appends to the CallBackURL sent with each prompt.
- * Processing is idempotent: duplicate callbacks never double-credit.
+ * Public PayHero payment callback. PayHero sends no documented signature, so
+ * processing relies on the unguessable external_reference persisted before
+ * initiation, response shape validation, exact amount checks, and idempotent
+ * terminal transitions. Duplicate callbacks never double-credit.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const requestId = getRequestId(request);
@@ -25,16 +24,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     component: "payments.api.callback",
     requestId,
   });
-
-  if (!isCallbackTokenValid(request.nextUrl.toString())) {
-    logger.warn("callback.invalid_token", { requestId });
-    return apiErrorResponse(
-      401,
-      "UNAUTHORIZED",
-      "Invalid callback token.",
-      requestId,
-    );
-  }
 
   let payload: unknown;
   try {
@@ -58,7 +47,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       duplicate: result.duplicate,
     });
     return NextResponse.json(
-      { ResultCode: 0, ResultDesc: "Accepted" },
+      { success: true },
       {
         status: 200,
         headers: {
@@ -68,9 +57,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       },
     );
   } catch (error) {
-    const response = toErrorResponse(error, requestId, logger);
-    // Safaricom retries non-2xx deliveries; internal/transient failures stay
-    // non-2xx so the callback can be retried and reconciliation can catch it.
-    return response;
+    return toErrorResponse(error, requestId, logger);
   }
 }

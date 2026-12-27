@@ -11,14 +11,15 @@ import type {
 
 export type CallbackEventInsert = {
   paymentId: string | null;
-  checkoutRequestId: string;
+  externalReference: string | null;
+  providerReference: string | null;
   payload: unknown;
   receivedAt: string;
   processedAt: string | null;
 };
 
 export type FinalizeDepositInput = {
-  checkoutRequestId: string;
+  providerReference: string | null;
   receipt: string;
   amount: number;
   accountRef: string;
@@ -34,13 +35,15 @@ export interface PaymentRepository {
   ): Promise<boolean>;
   getIdempotencyRecord(key: string): Promise<IdempotencyRecord | null>;
   getPayment(id: string): Promise<Payment | null>;
-  getPaymentByCheckoutRequestId(
-    checkoutRequestId: string,
+  getPaymentByExternalReference(
+    externalReference: string,
   ): Promise<Payment | null>;
-  attachDarajaIds(
+  getPaymentByProviderReference(
+    providerReference: string,
+  ): Promise<Payment | null>;
+  attachProviderReference(
     paymentId: string,
-    merchantRequestId: string,
-    checkoutRequestId: string,
+    providerReference: string,
     updatedAt: string,
   ): Promise<Payment>;
   updatePaymentIfPending(
@@ -49,7 +52,8 @@ export interface PaymentRepository {
   ): Promise<Payment | null>;
   storeLateReceipt(
     paymentId: string,
-    checkoutRequestId: string,
+    providerReference: string | null,
+    accountRef: string,
     receipt: string,
     updatedAt: string,
   ): Promise<void>;
@@ -60,7 +64,7 @@ export interface PaymentRepository {
   ): Promise<void>;
   finalizeDeposit(input: FinalizeDepositInput): Promise<FinalizeDepositOutcome>;
   markDepositFailed(
-    checkoutRequestId: string,
+    providerReference: string | null,
     reason: string,
     accountRef?: string,
   ): Promise<void>;
@@ -128,14 +132,13 @@ function mapPayment(value: unknown): Payment {
   return {
     id: requireString(value, "id"),
     userId: readString(value.user_id),
-    merchantRequestId: readString(value.merchant_request_id),
-    checkoutRequestId: readString(value.checkout_request_id),
+    externalReference: readString(value.external_reference),
+    providerReference: readString(value.provider_reference),
     phone: requireString(value, "phone"),
     amount,
     accountRef: requireString(value, "account_ref"),
     description: requireString(value, "description"),
     status: statusRaw as PaymentStatus,
-    resultCode: readNumberOrNull(value.result_code),
     resultDesc: readString(value.result_desc),
     mpesaReceipt: readString(value.mpesa_receipt),
     rawCallback: value.raw_callback ?? null,
@@ -175,6 +178,7 @@ export class SupabasePaymentRepository implements PaymentRepository {
       .from("payments")
       .insert({
         user_id: input.userId,
+        external_reference: input.externalReference,
         phone: input.phone,
         amount: input.amount,
         account_ref: input.accountRef,
@@ -194,7 +198,7 @@ export class SupabasePaymentRepository implements PaymentRepository {
       .from("payments")
       .delete()
       .eq("id", paymentId)
-      .is("checkout_request_id", null);
+      .is("provider_reference", null);
     if (error) {
       throw new Error(`payments cleanup failed: ${error.message}`);
     }
@@ -237,13 +241,13 @@ export class SupabasePaymentRepository implements PaymentRepository {
     return data ? mapPayment(data) : null;
   }
 
-  async getPaymentByCheckoutRequestId(
-    checkoutRequestId: string,
+  async getPaymentByExternalReference(
+    externalReference: string,
   ): Promise<Payment | null> {
     const { data, error } = await this.supabase
       .from("payments")
       .select("*")
-      .eq("checkout_request_id", checkoutRequestId)
+      .eq("external_reference", externalReference)
       .maybeSingle();
     if (error) {
       throw new Error(`payment lookup failed: ${error.message}`);
@@ -251,24 +255,36 @@ export class SupabasePaymentRepository implements PaymentRepository {
     return data ? mapPayment(data) : null;
   }
 
-  async attachDarajaIds(
+  async getPaymentByProviderReference(
+    providerReference: string,
+  ): Promise<Payment | null> {
+    const { data, error } = await this.supabase
+      .from("payments")
+      .select("*")
+      .eq("provider_reference", providerReference)
+      .maybeSingle();
+    if (error) {
+      throw new Error(`payment lookup failed: ${error.message}`);
+    }
+    return data ? mapPayment(data) : null;
+  }
+
+  async attachProviderReference(
     paymentId: string,
-    merchantRequestId: string,
-    checkoutRequestId: string,
+    providerReference: string,
     updatedAt: string,
   ): Promise<Payment> {
     const { data, error } = await this.supabase
       .from("payments")
       .update({
-        merchant_request_id: merchantRequestId,
-        checkout_request_id: checkoutRequestId,
+        provider_reference: providerReference,
         updated_at: updatedAt,
       })
       .eq("id", paymentId)
       .select("*")
       .single();
     if (error) {
-      throw new Error(`payment Daraja id update failed: ${error.message}`);
+      throw new Error(`payment reference update failed: ${error.message}`);
     }
     return mapPayment(data);
   }
@@ -281,7 +297,6 @@ export class SupabasePaymentRepository implements PaymentRepository {
       .from("payments")
       .update({
         status: patch.status,
-        result_code: patch.resultCode,
         result_desc: patch.resultDesc,
         mpesa_receipt: patch.mpesaReceipt,
         raw_callback: patch.rawCallback,
@@ -299,7 +314,8 @@ export class SupabasePaymentRepository implements PaymentRepository {
 
   async storeLateReceipt(
     paymentId: string,
-    checkoutRequestId: string,
+    providerReference: string | null,
+    accountRef: string,
     receipt: string,
     updatedAt: string,
   ): Promise<void> {
@@ -315,16 +331,31 @@ export class SupabasePaymentRepository implements PaymentRepository {
     }
 
     for (const filter of ["null", ""] as const) {
-      const query = this.supabase
-        .from("deposit_intents")
-        .update({ mpesa_receipt: receipt })
-        .eq("checkout_request_id", checkoutRequestId);
-      const { error } =
-        filter === "null"
-          ? await query.is("mpesa_receipt", null)
-          : await query.eq("mpesa_receipt", filter);
-      if (error) {
-        throw new Error(`deposit receipt update failed: ${error.message}`);
+      if (providerReference) {
+        const query = this.supabase
+          .from("deposit_intents")
+          .update({ mpesa_receipt: receipt })
+          .eq("provider_reference", providerReference);
+        const { error } =
+          filter === "null"
+            ? await query.is("mpesa_receipt", null)
+            : await query.eq("mpesa_receipt", filter);
+        if (error) {
+          throw new Error(`deposit receipt update failed: ${error.message}`);
+        }
+      }
+      if (accountRef) {
+        const query = this.supabase
+          .from("deposit_intents")
+          .update({ mpesa_receipt: receipt })
+          .eq("invoice_id", accountRef);
+        const { error } =
+          filter === "null"
+            ? await query.is("mpesa_receipt", null)
+            : await query.eq("mpesa_receipt", filter);
+        if (error) {
+          throw new Error(`deposit receipt update failed: ${error.message}`);
+        }
       }
     }
   }
@@ -334,7 +365,8 @@ export class SupabasePaymentRepository implements PaymentRepository {
       .from("callback_events")
       .insert({
         payment_id: input.paymentId,
-        checkout_request_id: input.checkoutRequestId,
+        external_reference: input.externalReference,
+        provider_reference: input.providerReference,
         payload: input.payload,
         received_at: input.receivedAt,
         processed_at: input.processedAt,
@@ -366,59 +398,44 @@ export class SupabasePaymentRepository implements PaymentRepository {
   async finalizeDeposit(
     input: FinalizeDepositInput,
   ): Promise<FinalizeDepositOutcome> {
-    const first = await this.callFinalizeDeposit(input);
-    if (first !== "not_found") {
-      return first;
-    }
-
-    const { data, error } = await this.supabase
-      .from("deposit_intents")
-      .update({ checkout_request_id: input.checkoutRequestId })
-      .eq("invoice_id", input.accountRef)
-      .is("checkout_request_id", null)
-      .select("id");
-    if (error) {
-      throw new Error(`deposit intent link failed: ${error.message}`);
-    }
-    if (!Array.isArray(data) || data.length === 0) {
-      return "not_found";
-    }
-    return this.callFinalizeDeposit(input);
-  }
-
-  private async callFinalizeDeposit(
-    input: FinalizeDepositInput,
-  ): Promise<FinalizeDepositOutcome> {
     const { data, error } = await this.supabase.rpc("finalize_deposit", {
-      p_checkout_request_id: input.checkoutRequestId,
+      p_provider_reference: input.providerReference,
+      p_invoice_id: input.accountRef,
       p_receipt: input.receipt,
       p_amount: input.amount,
     });
     if (error) {
       throw new Error(`finalize_deposit failed: ${error.message}`);
     }
-    if (typeof data !== "string" || !OUTCOMES.includes(data as FinalizeDepositOutcome)) {
+    if (
+      typeof data !== "string" ||
+      !OUTCOMES.includes(data as FinalizeDepositOutcome)
+    ) {
       throw new Error("finalize_deposit returned an unexpected outcome");
     }
     return data as FinalizeDepositOutcome;
   }
 
   async markDepositFailed(
-    checkoutRequestId: string,
+    providerReference: string | null,
     reason: string,
     accountRef?: string,
   ): Promise<void> {
     const failureReason = reason.slice(0, 500);
-    const { error } = await this.supabase
-      .from("deposit_intents")
-      .update({
-        status: "failed",
-        failure_reason: failureReason,
-      })
-      .eq("checkout_request_id", checkoutRequestId)
-      .eq("status", "pending");
-    if (error) {
-      throw new Error(`deposit intent failure update failed: ${error.message}`);
+    if (providerReference) {
+      const { error } = await this.supabase
+        .from("deposit_intents")
+        .update({
+          status: "failed",
+          failure_reason: failureReason,
+        })
+        .eq("provider_reference", providerReference)
+        .eq("status", "pending");
+      if (error) {
+        throw new Error(
+          `deposit intent failure update failed: ${error.message}`,
+        );
+      }
     }
 
     if (accountRef) {
@@ -429,7 +446,6 @@ export class SupabasePaymentRepository implements PaymentRepository {
           failure_reason: failureReason,
         })
         .eq("invoice_id", accountRef)
-        .is("checkout_request_id", null)
         .eq("status", "pending");
       if (fallbackError) {
         throw new Error(
