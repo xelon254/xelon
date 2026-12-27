@@ -183,7 +183,7 @@ function SidebarBody({
                 style={{ width: `${Math.min(100, marginUsedPct)}%` }}
               />
             </div>
-            <p className="mt-2 text-[10px] text-muted-foreground/60">
+            <p className="mt-2 text-[10px] text-muted-foreground">
               {mode === "live" ? "Live account · USD" : "Practice account · USD"}
             </p>
             {mode === "live" ? (

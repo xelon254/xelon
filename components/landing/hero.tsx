@@ -37,13 +37,13 @@ export function Hero() {
       <div className="container relative py-16 sm:py-24 lg:py-32">
         <div className="grid items-center gap-16 lg:grid-cols-[1.04fr_0.96fr] lg:gap-12">
           <div className="max-w-[38rem]">
-            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/80 px-3 py-1.5 text-[11px] text-muted-foreground">
+            <div className="inline-flex items-center gap-2 rounded-full border border-gain/50 bg-gain/[0.06] px-3 py-1.5 text-[11px] font-medium text-foreground shadow-[0_0_16px_hsl(var(--gain)/0.25)]">
               <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-pulse-dot rounded-full bg-primary" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-primary" />
+                <span className="absolute inline-flex h-full w-full animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-gain" />
               </span>
               Forex · Metals · Crypto · Synthetics
-              <span className="ml-1 rounded-full border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-muted-foreground/70">
+              <span className="ml-1 rounded-full border border-gain/50 bg-gain/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-gain">
                 Live
               </span>
             </div>
@@ -82,7 +82,7 @@ export function Hero() {
               </Button>
             </div>
 
-            <p className="mt-4 text-[11px] text-muted-foreground/70">
+            <p className="mt-4 text-[11px] text-muted-foreground">
               No deposit required · Choose leverage 1:1 to 1:2000
             </p>
 

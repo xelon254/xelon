@@ -67,6 +67,7 @@ const config: Config = {
           DEFAULT: "hsl(var(--gain))",
           dim: "hsl(var(--gain-dim))",
         },
+        profit: "hsl(var(--profit))",
         panel: {
           DEFAULT: "hsl(var(--panel))",
           raised: "hsl(var(--panel-raised))",
@@ -117,6 +118,14 @@ const config: Config = {
           "0%": { color: "hsl(var(--loss))" },
           "100%": { color: "inherit" },
         },
+        "flash-profit": {
+          "0%": { color: "hsl(var(--profit))" },
+          "100%": { color: "inherit" },
+        },
+        "flash-loss": {
+          "0%": { color: "hsl(var(--loss))" },
+          "100%": { color: "inherit" },
+        },
       },
       animation: {
         marquee: "marquee 44s linear infinite",
@@ -125,6 +134,8 @@ const config: Config = {
         shimmer: "shimmer 1.6s infinite",
         "flash-up": "flash-up 320ms ease-out",
         "flash-down": "flash-down 320ms ease-out",
+        "flash-profit": "flash-profit 320ms ease-out",
+        "flash-loss": "flash-loss 320ms ease-out",
       },
     },
   },

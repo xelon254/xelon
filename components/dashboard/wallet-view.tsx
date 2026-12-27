@@ -248,7 +248,7 @@ export function WalletView() {
                 Withdraw
               </Button>
             </div>
-            <p className="mt-4 text-[10px] text-muted-foreground/60">
+            <p className="mt-4 text-[10px] text-muted-foreground">
               {mode === "live"
                 ? "Live account. Deposits are credited after approval; withdrawals need a verified ID and are paid after confirmation."
                 : "Practice funds. Switch to a live account to deposit."}
@@ -264,7 +264,7 @@ export function WalletView() {
             <p className="mt-2 font-mono text-xl font-medium tabular-nums text-brand">
               {formatMoney(deposited)}
             </p>
-            <p className="mt-1 text-[10px] text-muted-foreground/60">
+            <p className="mt-1 text-[10px] text-muted-foreground">
               {transactions.filter((item) => item.type === "deposit").length}{" "}
               movements
             </p>
@@ -276,7 +276,7 @@ export function WalletView() {
             <p className="mt-2 font-mono text-xl font-medium tabular-nums">
               {formatMoney(withdrawn)}
             </p>
-            <p className="mt-1 text-[10px] text-muted-foreground/60">
+            <p className="mt-1 text-[10px] text-muted-foreground">
               {transactions.filter((item) => item.type === "withdraw").length}{" "}
               movements
             </p>
@@ -445,8 +445,8 @@ export function WalletView() {
                   </div>
                   <span
                     className={cn(
-                      "font-mono text-[13px] font-medium tabular-nums",
-                      positive ? "text-brand" : "text-loss",
+                      "font-mono text-[13px] font-semibold tabular-nums",
+                      positive ? "text-gain" : "text-loss",
                     )}
                   >
                     {positive ? "+" : "−"}

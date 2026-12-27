@@ -119,7 +119,7 @@ export function Watchlist({
                       <span className="flex items-center gap-1.5">
                         <span className="text-[13px] font-medium">{symbol}</span>
                         {selected ? (
-                          <span className="text-[9px] uppercase tracking-wide text-brand">
+                          <span className="text-[9px] font-semibold uppercase tracking-wide text-foreground">
                             Selected
                           </span>
                         ) : null}
@@ -130,14 +130,14 @@ export function Watchlist({
                     </span>
 
                     <span className="text-right">
-                      <span className="block font-mono text-[13px] tabular-nums text-foreground/90">
+                      <span className="block font-mono text-[13px] font-medium tabular-nums text-foreground">
                         {formatPrice(quote.bid, instrument.precision)}
                       </span>
                       <span className="mt-0.5 flex items-center justify-end gap-1">
                         <span
                           className={cn(
-                            "flex items-center gap-0.5 font-mono text-[10px] tabular-nums",
-                            positive ? "text-brand" : "text-loss",
+                            "flex items-center gap-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                            positive ? "text-gain" : "text-loss",
                           )}
                         >
                           <ChangeIcon className="h-3 w-3" aria-hidden="true" />
@@ -166,11 +166,11 @@ export function Watchlist({
         )}
 
         <div className="flex items-center justify-between border-t border-line/60 px-5 py-3">
-          <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground/70">
-            <span className="h-1 w-1 animate-pulse-dot rounded-full bg-primary" />
+          <span className="flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
+            <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.8)]" />
             Prices update continuously
           </span>
-          <span className="text-[10px] text-muted-foreground/60">
+          <span className="text-[10px] text-muted-foreground">
             FX, metals, crypto &amp; synthetics
           </span>
         </div>

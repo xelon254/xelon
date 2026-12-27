@@ -114,7 +114,7 @@ export function Topbar({
           }}
           className="h-9 rounded-lg bg-panel pl-9 pr-14 text-[13px]"
         />
-        <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-line bg-panel-soft px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground/70">
+        <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-line bg-panel-soft px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
           ⌘K
         </kbd>
       </form>

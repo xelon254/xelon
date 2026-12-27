@@ -383,6 +383,7 @@ export function ChartPanel({
         price: position.openPrice,
         color: buy ? LINE_COLORS.buy : LINE_COLORS.sell,
         title: `${buy ? "BUY" : "SELL"} ${lots}`,
+        width: 2,
         draggable: true,
         meta: {
           kind: "positionEntry",
@@ -517,6 +518,7 @@ export function ChartPanel({
         price: marketDraft.price,
         color: buy ? LINE_COLORS.buy : LINE_COLORS.sell,
         title: `${buy ? "BUY" : "SELL"} preview`,
+        width: 2,
         draggable: true,
         meta: {
           kind: "marketEntry",
@@ -731,13 +733,13 @@ export function ChartPanel({
             </p>
 
             <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="font-mono text-[26px] font-medium leading-none tabular-nums">
+              <span className="font-mono text-[26px] font-semibold leading-none tabular-nums text-foreground">
                 {formatPrice(quote.bid, instrument.precision)}
               </span>
               <span
                 className={cn(
-                  "inline-flex items-center gap-0.5 font-mono text-xs font-medium tabular-nums",
-                  positive ? "text-brand" : "text-loss",
+                  "inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums",
+                  positive ? "text-gain" : "text-loss",
                 )}
               >
                 <ChangeIcon className="h-3.5 w-3.5" aria-hidden="true" />

@@ -37,7 +37,7 @@ export function SetupNotice() {
             <ol className="space-y-2.5 text-sm text-muted-foreground">
               {steps.map((step, index) => (
                 <li key={step} className="flex gap-3">
-                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line bg-panel-soft font-mono text-[10px] text-foreground/70">
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line bg-panel-soft font-mono text-[10px] text-foreground">
                     {index + 1}
                   </span>
                   <span className="leading-relaxed">{step}</span>
@@ -54,7 +54,7 @@ export function SetupNotice() {
             </div>
           </CardContent>
         </Card>
-        <p className="mt-4 text-center text-[11px] text-muted-foreground/60">
+        <p className="mt-4 text-center text-[11px] text-muted-foreground">
           See README.md → “How to set up Supabase”.
         </p>
       </div>

@@ -117,7 +117,7 @@ export function Navbar() {
                     Open account
                   </Link>
                 </SheetClose>
-                <p className="pt-1 text-center text-[11px] text-muted-foreground/60">
+                <p className="pt-1 text-center text-[11px] text-muted-foreground">
                   Trading involves risk of loss.
                 </p>
               </div>

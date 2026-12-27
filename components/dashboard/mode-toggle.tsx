@@ -37,7 +37,9 @@ export function ModeToggle({ className }: ModeToggleProps) {
             className={cn(
               "rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
-                ? "bg-primary text-primary-foreground"
+                ? option.value === "live"
+                  ? "bg-gain text-[color:var(--trade-buy-foreground)] shadow-[0_0_12px_hsl(var(--gain)/0.55)]"
+                  : "bg-accent text-foreground"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >

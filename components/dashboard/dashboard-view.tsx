@@ -13,6 +13,7 @@ import {
   DEFAULT_CANDLE_PALETTE_ID,
   type CandlePaletteId,
 } from "@/lib/trading/chart-palette";
+import { cn } from "@/lib/utils";
 import { AccountSummary } from "./account-summary";
 import { ChartPanel, type TimeframeLabel } from "./chart-panel";
 import { DashboardSkeleton } from "./dashboard-skeleton";
@@ -99,8 +100,22 @@ export function DashboardView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1.5 text-[11px] text-muted-foreground">
-            <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary" />
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold",
+              mode === "live"
+                ? "border-gain/60 bg-gain/10 text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_18px_hsl(var(--gain)/0.4)]"
+                : "border-line bg-panel text-muted-foreground",
+            )}
+          >
+            <span
+              className={cn(
+                "h-1.5 w-1.5 animate-pulse-dot rounded-full",
+                mode === "live"
+                  ? "bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]"
+                  : "bg-muted-foreground",
+              )}
+            />
             {mode === "live" ? "Live feed" : "Practice feed"}
           </span>
           <Badge variant="outline" className="text-[9px]">
@@ -156,7 +171,7 @@ export function DashboardView() {
         />
       ) : null}
 
-      <p className="px-1 text-[10px] leading-relaxed text-muted-foreground/60">
+      <p className="px-1 text-[10px] leading-relaxed text-muted-foreground">
         {mode === "live"
           ? "Live account — prices stream continuously and orders execute server-side. Nothing here is investment advice. Trading involves significant risk."
           : "Practice account — balances and trades use virtual funds. Nothing here is investment advice. Trading involves significant risk."}

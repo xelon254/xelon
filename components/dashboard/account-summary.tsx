@@ -46,7 +46,7 @@ function Metric({
       >
         {value}
       </p>
-      <p className="text-[10px] text-muted-foreground/70">{hint}</p>
+      <p className="text-[10px] text-muted-foreground">{hint}</p>
     </div>
   );
 }
@@ -159,8 +159,8 @@ export function AccountSummary() {
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
               <span
                 className={cn(
-                  "inline-flex items-center gap-0.5 font-medium",
-                  positive ? "text-brand" : "text-loss",
+                  "inline-flex items-center gap-0.5 font-semibold",
+                  positive ? "text-profit" : "text-loss",
                 )}
               >
                 <ArrowUpRight
@@ -184,7 +184,7 @@ export function AccountSummary() {
               >
                 Withdraw
               </Button>
-              <span className="text-[10px] text-muted-foreground/60">
+              <span className="text-[10px] text-muted-foreground">
                 {positions.length} open · USD account
               </span>
             </div>
@@ -196,7 +196,6 @@ export function AccountSummary() {
               value={formatMoney(equity)}
               hint={`${positive ? "+" : ""}${formatSignedPercent(dayPnlPct)} today`}
               info="Balance plus the floating profit or loss of your open positions."
-              valueClassName="text-brand"
             />
             <Metric
               label="Free margin"

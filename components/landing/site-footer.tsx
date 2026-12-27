@@ -116,7 +116,7 @@ export function SiteFooter() {
           </p>
         </div>
 
-        <div className="mt-8 flex flex-col justify-between gap-3 border-t border-line/60 pt-6 text-[11px] text-muted-foreground/60 sm:flex-row sm:items-center">
+        <div className="mt-8 flex flex-col justify-between gap-3 border-t border-line/60 pt-6 text-[11px] text-muted-foreground sm:flex-row sm:items-center">
           <p>© {year} Xelon Market. All rights reserved.</p>
           <p>Trading involves risk of loss.</p>
         </div>

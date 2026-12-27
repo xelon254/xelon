@@ -125,7 +125,7 @@ function PositionRow({
               {position.lots.toFixed(2)} lots
             </span>
             {pending ? (
-              <span className="text-[9px] uppercase tracking-wide text-brand">
+              <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Opening…
               </span>
             ) : null}
@@ -144,20 +144,20 @@ function PositionRow({
                     type="button"
                     onClick={() => clearLevel("stopLoss")}
                     aria-label={`Remove stop loss from ${position.symbol} position`}
-                    className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-foreground/10 hover:text-loss"
+                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-loss"
                   >
                     <X className="h-2.5 w-2.5" aria-hidden="true" />
                   </button>
                 </span>
               ) : null}
               {position.takeProfit !== undefined ? (
-                <span className="inline-flex items-center gap-0.5 text-[#22C55E]">
+                <span className="inline-flex items-center gap-0.5 text-gain">
                   TP {formatPrice(position.takeProfit, instrument.precision)}
                   <button
                     type="button"
                     onClick={() => clearLevel("takeProfit")}
                     aria-label={`Remove take profit from ${position.symbol} position`}
-                    className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-foreground/10 hover:text-[#22C55E]"
+                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-gain"
                   >
                     <X className="h-2.5 w-2.5" aria-hidden="true" />
                   </button>
@@ -171,10 +171,10 @@ function PositionRow({
       <div className="flex items-center justify-end gap-2 text-right">
         <span
           className={cn(
-            "inline-flex items-center gap-0.5 rounded px-1 font-mono text-[12px] font-medium tabular-nums",
-            positive ? "text-brand" : "text-loss",
-            flash === "flash-up" && "animate-flash-up",
-            flash === "flash-down" && "animate-flash-down",
+            "inline-flex items-center gap-0.5 rounded px-1 font-mono text-[12px] font-semibold tabular-nums",
+            positive ? "text-profit" : "text-loss",
+            flash === "flash-up" && "animate-flash-profit",
+            flash === "flash-down" && "animate-flash-loss",
           )}
         >
           <ChangeIcon className="h-3 w-3" aria-hidden="true" />

@@ -93,10 +93,24 @@ export function MarketsView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5">
-            <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary" />
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold leading-5",
+              mode === "live"
+                ? "border-gain/60 bg-gain/10 text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_18px_hsl(var(--gain)/0.4)]"
+                : "border-line bg-panel text-muted-foreground",
+            )}
+          >
+            <span
+              className={cn(
+                "h-1.5 w-1.5 animate-pulse-dot rounded-full",
+                mode === "live"
+                  ? "bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]"
+                  : "bg-muted-foreground",
+              )}
+            />
             {mode === "live" ? "Live feed" : "Practice feed"}
-          </Badge>
+          </span>
         </div>
       </div>
 
@@ -208,7 +222,7 @@ export function MarketsView() {
                         </Badge>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right font-mono text-[13px] tabular-nums text-foreground/90">
+                    <TableCell className="text-right font-mono text-[13px] font-medium tabular-nums text-foreground">
                       {formatPrice(quote.bid, instrument.precision)}
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">
@@ -217,8 +231,8 @@ export function MarketsView() {
                     <TableCell className="text-right">
                       <span
                         className={cn(
-                          "inline-flex items-center gap-0.5 font-mono text-[12px] font-medium tabular-nums",
-                          positive ? "text-brand" : "text-loss",
+                          "inline-flex items-center gap-0.5 font-mono text-[12px] font-semibold tabular-nums",
+                          positive ? "text-gain" : "text-loss",
                         )}
                       >
                         <ChangeIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -325,7 +339,7 @@ export function MarketsView() {
         </Card>
       </div>
 
-      <p className="px-1 text-[10px] text-muted-foreground/60">
+      <p className="px-1 text-[10px] text-muted-foreground">
         Headlines and calendar entries may be delayed or unavailable. Indicative
         data.
       </p>

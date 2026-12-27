@@ -8,7 +8,7 @@ import {
   getInstrument,
   tickerSymbols,
 } from "@/lib/mock/markets";
-import { formatPrice, formatSignedPercent } from "@/lib/utils";
+import { cn, formatPrice, formatSignedPercent } from "@/lib/utils";
 
 type TickerItem = {
   symbol: string;
@@ -25,15 +25,15 @@ function TickerChip({ item, hidden }: { item: TickerItem; hidden: boolean }) {
       aria-hidden={hidden}
       className="inline-flex items-center gap-3 rounded-full border border-line/80 bg-panel/80 py-1.5 pl-3.5 pr-2.5"
     >
-      <span className="text-[11px] font-semibold tracking-wide text-foreground/90">
+      <span className="text-[11px] font-semibold tracking-wide text-foreground">
         {item.symbol}
       </span>
-      <span className="font-mono text-xs tabular-nums text-foreground/80">
+      <span className="font-mono text-xs font-medium tabular-nums text-foreground">
         {item.price}
       </span>
       <span
-        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
-          positive ? "bg-brand/10 text-brand" : "bg-loss/10 text-loss"
+        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+          positive ? "bg-gain/10 text-gain" : "bg-loss/10 text-loss"
         }`}
       >
         <Icon className="h-2.5 w-2.5" aria-hidden="true" />
@@ -68,8 +68,22 @@ export function TickerStrip() {
     >
       <div className="container py-3">
         <div className="flex items-center gap-4">
-          <div className="hidden shrink-0 items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-muted-foreground lg:flex">
-            <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary" />
+          <div
+            className={cn(
+              "hidden shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] lg:flex",
+              mode === "live"
+                ? "border-gain/60 bg-gain/10 text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_16px_hsl(var(--gain)/0.4)]"
+                : "border-line text-muted-foreground",
+            )}
+          >
+            <span
+              className={cn(
+                "h-1.5 w-1.5 animate-pulse-dot rounded-full",
+                mode === "live"
+                  ? "bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]"
+                  : "bg-muted-foreground",
+              )}
+            />
             {mode === "live" ? "Live feed" : "Practice feed"}
           </div>
 

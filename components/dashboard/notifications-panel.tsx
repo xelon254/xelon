@@ -159,7 +159,7 @@ function NotificationRow({
             type="button"
             onClick={() => onRemove(item.id)}
             aria-label={`Delete ${item.title} notification`}
-            className="mt-0.5 rounded p-1 text-muted-foreground/50 transition-colors hover:bg-foreground/[0.05] hover:text-loss"
+            className="mt-0.5 rounded p-1 text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-loss"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -168,7 +168,7 @@ function NotificationRow({
           {item.body}
         </p>
         <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[10px] text-muted-foreground/60">
+          <span className="text-[10px] text-muted-foreground">
             {itemTime(item)}
           </span>
           {!isRead ? (
@@ -180,7 +180,7 @@ function NotificationRow({
               Mark as read
             </button>
           ) : (
-            <span className="text-[10px] text-muted-foreground/50">Read</span>
+            <span className="text-[10px] text-muted-foreground">Read</span>
           )}
         </div>
       </div>

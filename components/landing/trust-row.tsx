@@ -49,7 +49,7 @@ export function TrustRow() {
 
         <div
           id="platforms"
-          className="mt-5 flex flex-col justify-between gap-2 text-[11px] text-muted-foreground/70 sm:flex-row sm:items-center"
+          className="mt-5 flex flex-col justify-between gap-2 text-[11px] text-muted-foreground sm:flex-row sm:items-center"
         >
           <p>*Conditions apply. Leverage varies by instrument.</p>
           <p className="flex items-center gap-1.5">

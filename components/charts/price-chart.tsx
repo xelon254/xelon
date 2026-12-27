@@ -46,6 +46,7 @@ export type ChartLine = {
   color: string;
   title: string;
   dashed?: boolean;
+  width?: 1 | 2 | 3 | 4;
   draggable?: boolean;
   removable?: boolean;
   meta?: ChartLineMeta;
@@ -183,20 +184,20 @@ export function PriceChart({
     const dark = !isLight;
     const chrome = dark
       ? {
-          text: "#8C96AA",
-          grid: "rgba(28, 38, 60, 0.65)",
-          border: "#1C263C",
-          crosshair: "rgba(140, 150, 170, 0.4)",
-          labelBackground: "#1C263C",
-          priceLine: "rgba(140, 150, 170, 0.45)",
+          text: "#C8D2E4",
+          grid: "rgba(38, 52, 82, 0.7)",
+          border: "#263350",
+          crosshair: "rgba(200, 210, 228, 0.5)",
+          labelBackground: "#263350",
+          priceLine: "rgba(200, 210, 228, 0.55)",
         }
       : {
-          text: "#6E6E6E",
-          grid: "rgba(10, 10, 10, 0.08)",
-          border: "#E4E4E4",
-          crosshair: "rgba(110, 110, 110, 0.4)",
-          labelBackground: "#E4E4E4",
-          priceLine: "rgba(110, 110, 110, 0.5)",
+          text: "#454545",
+          grid: "rgba(10, 10, 10, 0.1)",
+          border: "#D4D4D4",
+          crosshair: "rgba(69, 69, 69, 0.45)",
+          labelBackground: "#D4D4D4",
+          priceLine: "rgba(69, 69, 69, 0.55)",
         };
     const candleColors = isLight ? palette.light : palette.dark;
 
@@ -208,7 +209,7 @@ export function PriceChart({
         attributionLogo: false,
         fontFamily:
           "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-        fontSize: 10,
+        fontSize: 11,
       },
       grid: {
         vertLines: {
@@ -529,7 +530,7 @@ export function PriceChart({
       const api = series.createPriceLine({
         price: line.price,
         color: line.color,
-        lineWidth: 1,
+        lineWidth: line.width ?? 1,
         lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
         axisLabelVisible: true,
         title: line.title,

@@ -51,11 +51,11 @@ export function MarketsTable() {
 
         <div className="mt-8 overflow-hidden rounded-xl border border-line bg-panel shadow-panel">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-primary" />
+            <div className="flex items-center gap-2 rounded-full border border-gain/60 bg-gain/10 px-2.5 py-1 text-xs font-semibold text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_16px_hsl(var(--gain)/0.35)]">
+              <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]" />
               Live prices
             </div>
-            <span className="text-[10px] text-muted-foreground/60">
+            <span className="text-[10px] font-medium text-muted-foreground">
               Updates every ~2.4s
             </span>
           </div>
@@ -109,7 +109,7 @@ export function MarketsTable() {
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right font-mono text-[13px] tabular-nums text-foreground/90">
+                    <TableCell className="text-right font-mono text-[13px] font-medium tabular-nums text-foreground">
                       {formatPrice(quote.bid, instrument.precision)}
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">
@@ -117,8 +117,8 @@ export function MarketsTable() {
                     </TableCell>
                     <TableCell className="pr-4 text-right">
                       <span
-                        className={`inline-flex items-center gap-0.5 font-mono text-[12px] font-medium tabular-nums ${
-                          positive ? "text-brand" : "text-loss"
+                        className={`inline-flex items-center gap-0.5 font-mono text-[12px] font-semibold tabular-nums ${
+                          positive ? "text-gain" : "text-loss"
                         }`}
                       >
                         <ChangeIcon
@@ -144,7 +144,7 @@ export function MarketsTable() {
         </div>
 
         <div className="mt-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <p className="text-[11px] leading-relaxed text-muted-foreground/60">
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
             Indicative pricing. Not investment advice. Quotes may differ
             slightly from the price at which an order is filled.
           </p>

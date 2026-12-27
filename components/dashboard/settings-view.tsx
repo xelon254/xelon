@@ -177,7 +177,7 @@ export function SettingsView() {
                   disabled
                   className="font-mono text-xs"
                 />
-                <p className="text-[10px] text-muted-foreground/60">
+                <p className="text-[10px] text-muted-foreground">
                   Email changes are handled by account security.
                 </p>
               </div>
@@ -271,7 +271,7 @@ export function SettingsView() {
               })}
             </div>
             {mounted ? (
-              <p className="mt-2 text-[10px] text-muted-foreground/60">
+              <p className="mt-2 text-[10px] text-muted-foreground">
                 Currently resolving to {resolvedTheme ?? "dark"}.
               </p>
             ) : null}

@@ -51,7 +51,7 @@ function PendingOrderRow({
             <span className="font-mono text-[10px] font-normal text-muted-foreground">
               {order.lots.toFixed(2)} lots
             </span>
-            <span className="rounded border border-[#A78BFA]/40 px-1 text-[9px] uppercase tracking-wide text-[#A78BFA]">
+            <span className="rounded border border-line bg-panel-soft px-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
               {label}
             </span>
           </p>

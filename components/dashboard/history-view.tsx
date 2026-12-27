@@ -68,7 +68,7 @@ export function HistoryView() {
           <p
             className={cn(
               "mt-1.5 font-mono text-xl font-medium tabular-nums",
-              totalPnl >= 0 ? "text-brand" : "text-loss",
+              totalPnl >= 0 ? "text-profit" : "text-loss",
             )}
           >
             {formatMoney(totalPnl)}
@@ -160,8 +160,8 @@ export function HistoryView() {
                   </div>
                   <span
                     className={cn(
-                      "inline-flex items-center gap-0.5 font-mono text-[13px] font-medium tabular-nums",
-                      positive ? "text-brand" : "text-loss",
+                      "inline-flex items-center gap-0.5 font-mono text-[13px] font-semibold tabular-nums",
+                      positive ? "text-profit" : "text-loss",
                     )}
                   >
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />
