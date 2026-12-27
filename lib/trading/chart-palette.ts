@@ -14,11 +14,11 @@ export type CandlePalette = {
 
 export const CANDLE_PALETTES: CandlePalette[] = [
   {
-    // MetaTrader 5 "Green on Black" defaults: clrLime / clrRed.
+    // MetaTrader 5 "Green on Black" layout with a muted forest-green bull.
     id: "mt5",
     name: "MT5 Green / Red",
-    dark: { up: "#00FF00", down: "#FF0000" },
-    light: { up: "#00FF00", down: "#FF0000" },
+    dark: { up: "#228B22", down: "#FF0000" },
+    light: { up: "#228B22", down: "#FF0000" },
   },
   {
     id: "ocean",

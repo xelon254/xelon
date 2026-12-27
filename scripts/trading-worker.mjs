@@ -32,9 +32,8 @@ const SIMULATED_INSTRUMENTS = {
   VOL_30: { bid: 3240.5, tick: 2.4 },
   VOL_55: { bid: 14520.8, tick: 7 },
   VOL_70: { bid: 41260.3, tick: 18 },
-  VOL_80: { bid: 68250.4, tick: 30 },
-  VOL_88: { bid: 52140.2, tick: 35 },
   VOL_90: { bid: 26410.6, tick: 14 },
+  VOL_100: { bid: 33840.2, tick: 22 },
 };
 
 function loadEnvFile(name) {

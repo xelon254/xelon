@@ -43,13 +43,12 @@ insert into public.instruments (symbol, name, category, contract_size, precision
   ('R_50', 'Volatility 50 Index', 'Synthetics', 1, 3, 0, 0.001),
   ('R_75', 'Volatility 75 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('1HZ75V', 'Volatility 75 (1s) Index', 'Synthetics', 1, 2, 0, 0.01),
-  ('R_100', 'Volatility 100 Index', 'Synthetics', 1, 2, 0, 0.01),
+  ('R_100', 'Volatility 100 (Live) Index', 'Synthetics', 1, 2, 0, 0.01),
   ('VOL_30', 'Volatility 30 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('VOL_55', 'Volatility 55 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('VOL_70', 'Volatility 70 Index', 'Synthetics', 1, 2, 0, 0.01),
-  ('VOL_80', 'Volatility 80 Index', 'Synthetics', 1, 2, 0, 0.01),
-  ('VOL_88', 'Volatility 88 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('VOL_90', 'Volatility 90 Index', 'Synthetics', 1, 2, 0, 0.01),
+  ('VOL_100', 'Volatility 100 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('BOOM1000', 'Boom 1000 Index', 'Synthetics', 1, 2, 0, 0.01),
   ('CRASH500', 'Crash 500 Index', 'Synthetics', 1, 2, 0, 0.01)
 on conflict (symbol) do update set
@@ -164,6 +163,15 @@ create policy "Users can view own pending orders"
   for select
   to authenticated
   using (auth.uid() = user_id);
+
+-- Retire instruments that are no longer listed. Skip any that still have a
+-- pending order referencing them so the foreign key never breaks the script.
+delete from public.instruments
+ where symbol in ('VOL_80', 'VOL_88')
+   and not exists (
+     select 1 from public.pending_orders po
+      where po.symbol = public.instruments.symbol
+   );
 
 -- ---------------------------------------------------------------------------
 -- Lock down direct writes: trading state can only change through the RPCs
