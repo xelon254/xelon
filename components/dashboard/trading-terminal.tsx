@@ -425,7 +425,7 @@ export function TradingTerminal({
   );
 
   const sideButtonBase =
-    "flex min-h-[58px] min-w-0 flex-1 items-center justify-between gap-3 rounded-[2px] border px-4 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+    "flex h-12 w-full min-w-0 items-center justify-between gap-2 rounded-[2px] border px-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:gap-3 sm:px-4";
 
   return (
     <div
@@ -541,7 +541,7 @@ export function TradingTerminal({
         </div>
 
         <div className="mt-2">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
             <button
               type="button"
               onClick={() => handleSidePress("sell")}
@@ -549,20 +549,20 @@ export function TradingTerminal({
               aria-label={`Sell ${symbol} at ${formatPrice(quote.bid, instrument.precision)}`}
               className={cn(
                 sideButtonBase,
-                "order-2 border-[color:var(--trade-sell)] bg-[color:var(--trade-sell)] text-[color:var(--trade-sell-foreground)] hover:bg-[color:var(--trade-sell-hover)] sm:order-none",
+                "border-[color:var(--trade-sell)] bg-[color:var(--trade-sell)] text-[color:var(--trade-sell-foreground)] hover:bg-[color:var(--trade-sell-hover)]",
               )}
             >
-              <span className="text-[13px] font-extrabold uppercase leading-none tracking-[0.14em]">
+              <span className="text-[11px] font-extrabold uppercase leading-none tracking-[0.12em] sm:text-[13px] sm:tracking-[0.14em]">
                 Sell
               </span>
-              <span className="whitespace-nowrap font-mono text-[17px] font-bold leading-none tabular-nums sm:text-[19px]">
+              <span className="whitespace-nowrap font-mono text-[15px] font-bold leading-none tabular-nums sm:text-[17px]">
                 {formatPrice(quote.bid, instrument.precision)}
               </span>
             </button>
 
-            <div className="order-1 flex h-[52px] shrink-0 items-stretch overflow-hidden rounded-[2px] border border-line bg-panel-soft sm:order-none sm:h-auto sm:min-h-[58px]">
-              <span className="flex h-full flex-col justify-center pl-3.5 pr-2">
-                <span className="text-[9px] font-semibold uppercase leading-none tracking-[0.14em] text-muted-foreground">
+            <div className="flex h-12 items-center overflow-hidden rounded-[2px] border border-line bg-panel-soft">
+              <span className="flex h-full flex-col justify-center pl-3.5 pr-1">
+                <span className="text-[8px] font-semibold uppercase leading-none tracking-[0.14em] text-muted-foreground">
                   Lots
                 </span>
                 <input
@@ -572,7 +572,7 @@ export function TradingTerminal({
                   value={lots}
                   onChange={(event) => setLots(event.target.value)}
                   aria-label="Lot size"
-                  className="mt-1 w-[76px] bg-transparent text-center font-mono text-[16px] font-semibold tabular-nums text-foreground outline-none"
+                  className="mt-1 w-[72px] bg-transparent text-center font-mono text-[15px] font-semibold tabular-nums text-foreground outline-none"
                 />
               </span>
               <span className="flex h-full w-9 flex-col border-l border-line">
@@ -602,13 +602,13 @@ export function TradingTerminal({
               aria-label={`Buy ${symbol} at ${formatPrice(quote.ask, instrument.precision)}`}
               className={cn(
                 sideButtonBase,
-                "order-3 border-[color:var(--trade-buy)] bg-[color:var(--trade-buy)] text-[color:var(--trade-buy-foreground)] hover:bg-[color:var(--trade-buy-hover)] sm:order-none",
+                "border-[color:var(--trade-buy)] bg-[color:var(--trade-buy)] text-[color:var(--trade-buy-foreground)] hover:bg-[color:var(--trade-buy-hover)]",
               )}
             >
-              <span className="text-[13px] font-extrabold uppercase leading-none tracking-[0.14em]">
+              <span className="text-[11px] font-extrabold uppercase leading-none tracking-[0.12em] sm:text-[13px] sm:tracking-[0.14em]">
                 Buy
               </span>
-              <span className="whitespace-nowrap font-mono text-[17px] font-bold leading-none tabular-nums sm:text-[19px]">
+              <span className="whitespace-nowrap font-mono text-[15px] font-bold leading-none tabular-nums sm:text-[17px]">
                 {formatPrice(quote.ask, instrument.precision)}
               </span>
             </button>
