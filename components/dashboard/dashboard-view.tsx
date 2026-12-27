@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 
@@ -13,6 +13,11 @@ import {
   DEFAULT_CANDLE_PALETTE_ID,
   type CandlePaletteId,
 } from "@/lib/trading/chart-palette";
+import {
+  INDICATORS_STORAGE_KEY,
+  normalizeIndicatorPrefs,
+  type IndicatorPrefs,
+} from "@/lib/trading/indicators";
 import { cn } from "@/lib/utils";
 import { AccountSummary } from "./account-summary";
 import { ChartPanel, type TimeframeLabel } from "./chart-panel";
@@ -37,6 +42,18 @@ export function DashboardView() {
     CHART_PALETTE_STORAGE_KEY,
     DEFAULT_CANDLE_PALETTE_ID,
   );
+  const [indicatorPrefs, setIndicatorPrefs] = useLocalStorage<IndicatorPrefs>(
+    INDICATORS_STORAGE_KEY,
+    {},
+  );
+  const normalizedIndicatorPrefs = useMemo(
+    () => normalizeIndicatorPrefs(indicatorPrefs),
+    [indicatorPrefs],
+  );
+
+  function handleIndicatorPrefsChange(next: IndicatorPrefs) {
+    setIndicatorPrefs(normalizeIndicatorPrefs(next));
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => setBooted(true), 600);
@@ -138,6 +155,8 @@ export function DashboardView() {
             onTimeframeChange={setTimeframeLabel}
             paletteId={paletteId}
             onPaletteChange={setPaletteId}
+            indicatorPrefs={normalizedIndicatorPrefs}
+            onIndicatorPrefsChange={handleIndicatorPrefsChange}
             zoomed={zoomed}
             onToggleZoom={() => setZoomed(true)}
           />
@@ -169,6 +188,8 @@ export function DashboardView() {
           onTimeframeChange={setTimeframeLabel}
           paletteId={paletteId}
           onPaletteChange={setPaletteId}
+          indicatorPrefs={normalizedIndicatorPrefs}
+          onIndicatorPrefsChange={handleIndicatorPrefsChange}
           onSelectSymbol={(symbol) => setParams({ symbol })}
           onExit={() => setZoomed(false)}
         />

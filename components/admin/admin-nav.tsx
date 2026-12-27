@@ -82,7 +82,7 @@ export function AdminNav({ email }: { email: string }) {
           })}
         </nav>
 
-        <div className="mt-3 hidden border-t border-line pt-3 lg:block">
+        <div className="mt-3 border-t border-line pt-3">
           <p className="truncate px-3 pb-2 text-[10px] text-muted-foreground">
             {email}
           </p>
@@ -91,7 +91,7 @@ export function AdminNav({ email }: { email: string }) {
             className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.035] hover:text-foreground"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back to trading
+            Back to trading site
           </Link>
         </div>
       </div>

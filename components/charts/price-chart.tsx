@@ -1,23 +1,33 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { X } from "lucide-react";
 import {
   CandlestickSeries,
   ColorType,
   CrosshairMode,
+  HistogramSeries,
+  LineSeries,
   LineStyle,
   createChart,
   type CandlestickData,
+  type HistogramData,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
+  type LineData,
   type UTCTimestamp,
 } from "lightweight-charts";
 
 import type { Candle } from "@/lib/mock/ohlc";
 import type { CandlePalette } from "@/lib/trading/chart-palette";
+import {
+  computeIndicators,
+  type ComputedPlot,
+  type IndicatorConfig,
+  type IndicatorId,
+} from "@/lib/trading/indicators";
 import type { TradeSide } from "@/lib/trading/types";
 import { cn, formatPrice } from "@/lib/utils";
 
@@ -61,6 +71,7 @@ type PriceChartProps = {
   precision: number;
   intervalSec: number;
   palette: CandlePalette;
+  indicators?: IndicatorConfig[];
   lines?: ChartLine[];
   /** Return false to snap the dragged line back to its original price. */
   onLineChange?: (meta: ChartLineMeta, price: number) => boolean | void;
@@ -106,6 +117,88 @@ const ASK_LINE_COLOR = "#FF0000";
 const STOP_LINE_COLOR = "#FF0000";
 const TARGET_LINE_COLOR = "#00FF00";
 
+const NO_INDICATORS: IndicatorConfig[] = [];
+
+type IndicatorSeriesBinding =
+  | { api: ISeriesApi<"Line"> }
+  | { api: ISeriesApi<"Histogram"> };
+
+function priceFormatFor(precision: number) {
+  const safePrecision = Math.min(8, Math.max(0, Math.round(precision)));
+  return {
+    type: "custom" as const,
+    formatter: (value: number) => formatPrice(value, safePrecision),
+    minMove: Math.pow(10, -safePrecision),
+  };
+}
+
+function panePrecisionFor(id: IndicatorId, pricePrecision: number): number {
+  if (id === "rsi" || id === "stochastic") {
+    return 1;
+  }
+  return pricePrecision;
+}
+
+function indicatorPlotKey(id: IndicatorId, plotKey: string): string {
+  return `${id}:${plotKey}`;
+}
+
+function indicatorPlotColor(plot: ComputedPlot, isLight: boolean): string {
+  return (
+    (isLight ? plot.color?.light : plot.color?.dark) ??
+    (isLight ? "#6B7280" : "#9CA3AF")
+  );
+}
+
+function formatLegendValue(
+  id: IndicatorId,
+  value: number,
+  precision: number,
+): string {
+  if (id === "rsi" || id === "stochastic") {
+    return value.toFixed(1);
+  }
+  return value.toFixed(Math.min(8, Math.max(0, precision)));
+}
+
+function mergeLiveCandle(
+  candles: Candle[],
+  livePrice: number,
+  intervalSec: number,
+): Candle[] {
+  if (
+    candles.length === 0 ||
+    !Number.isFinite(livePrice) ||
+    livePrice <= 0
+  ) {
+    return candles;
+  }
+  const last = candles[candles.length - 1];
+  const currentBucket =
+    Math.floor(Date.now() / 1000 / intervalSec) * intervalSec;
+  if (currentBucket > last.time) {
+    return [
+      ...candles,
+      {
+        time: currentBucket,
+        open: last.close,
+        high: Math.max(last.close, livePrice),
+        low: Math.min(last.close, livePrice),
+        close: livePrice,
+      },
+    ];
+  }
+  return [
+    ...candles.slice(0, -1),
+    {
+      ...last,
+      close: livePrice,
+      high: Math.max(last.high, livePrice),
+      low: Math.min(last.low, livePrice),
+    },
+  ];
+}
+
 function anchorMetaOf(meta?: ChartLineMeta): AnchorMeta | null {
   if (meta?.kind === "positionEntry" || meta?.kind === "marketEntry") {
     return meta;
@@ -150,6 +243,7 @@ export function PriceChart({
   precision,
   intervalSec,
   palette,
+  indicators = NO_INDICATORS,
   lines = [],
   onLineChange,
   onLineDelete,
@@ -162,6 +256,9 @@ export function PriceChart({
   const lastCandleRef = useRef<Candle | null>(null);
   const fittedIntervalRef = useRef<number | null>(null);
   const overlaysRef = useRef<Map<string, OverlayEntry>>(new Map());
+  const indicatorSeriesRef = useRef<Map<string, IndicatorSeriesBinding>>(
+    new Map(),
+  );
   const bidLineRef = useRef<IPriceLine | null>(null);
   const askLineRef = useRef<IPriceLine | null>(null);
   const draggingRef = useRef<DragState | null>(null);
@@ -175,6 +272,41 @@ export function PriceChart({
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
   const candlesReady = candles.length > 0;
+
+  const effectiveCandles = useMemo(
+    () => mergeLiveCandle(candles, livePrice, intervalSec),
+    [candles, livePrice, intervalSec],
+  );
+  const computedIndicators = useMemo(
+    () => computeIndicators(effectiveCandles, indicators),
+    [effectiveCandles, indicators],
+  );
+  const computedIndicatorsRef = useRef(computedIndicators);
+  computedIndicatorsRef.current = computedIndicators;
+  const indicatorStructureKey = useMemo(
+    () => indicators.map((indicator) => indicator.id).join("|"),
+    [indicators],
+  );
+  const legendEntries = useMemo(() => {
+    const colors = isLight ? palette.light : palette.dark;
+    return computedIndicators.map((indicator) => ({
+      id: indicator.id,
+      title: indicator.title,
+      placement: indicator.placement,
+      multiPlot: indicator.plots.length > 1,
+      values: indicator.plots.map((plot) => {
+        const latest = plot.points[plot.points.length - 1];
+        const value = latest ? latest.value : null;
+        const color =
+          plot.kind === "histogram"
+            ? value !== null && value < 0
+              ? colors.down
+              : colors.up
+            : indicatorPlotColor(plot, isLight);
+        return { key: plot.key, label: plot.label, color, value };
+      }),
+    }));
+  }, [computedIndicators, isLight, palette]);
 
   precisionRef.current = precision;
   onLineChangeRef.current = onLineChange;
@@ -214,8 +346,15 @@ export function PriceChart({
         textColor: chrome.text,
         attributionLogo: false,
         fontFamily:
-          "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+          "'Overpass Mono', ui-monospace, SFMono-Regular, monospace",
         fontSize: 11,
+        panes: {
+          enableResize: true,
+          separatorColor: chrome.border,
+          separatorHoverColor: isLight
+            ? "rgba(10, 10, 10, 0.08)"
+            : "rgba(200, 210, 228, 0.12)",
+        },
       },
       grid: {
         vertLines: {
@@ -250,9 +389,6 @@ export function PriceChart({
           labelBackgroundColor: chrome.labelBackground,
         },
       },
-      localization: {
-        priceFormatter: (price: number) => formatPrice(price, precision),
-      },
     });
 
     const series = chart.addSeries(CandlestickSeries, {
@@ -264,16 +400,23 @@ export function PriceChart({
       wickUpColor: candleColors.up,
       wickDownColor: candleColors.down,
       priceLineVisible: false,
+      priceFormat: priceFormatFor(precision),
     });
 
     chartRef.current = chart;
     seriesRef.current = series;
     overlaysRef.current.clear();
+    indicatorSeriesRef.current.clear();
+    fittedIntervalRef.current = null;
     setChartVersion((version) => version + 1);
 
     function findDraggableAt(y: number) {
       const currentSeries = seriesRef.current;
       if (!currentSeries) {
+        return null;
+      }
+      const mainPaneHeight = chart.panes()[0]?.getHeight();
+      if (mainPaneHeight !== undefined && y > mainPaneHeight) {
         return null;
       }
       let best: { entry: OverlayEntry; distance: number } | null = null;
@@ -383,6 +526,10 @@ export function PriceChart({
       if (raw === null) {
         return;
       }
+      const mainPaneHeight = chart.panes()[0]?.getHeight();
+      if (mainPaneHeight !== undefined && y > mainPaneHeight) {
+        return;
+      }
       const digits = precisionRef.current;
       const factor = Math.pow(10, digits);
       const next = Math.max(Math.round(raw * factor) / factor, 1 / factor);
@@ -472,6 +619,7 @@ export function PriceChart({
       draggingRef.current = null;
       previewLineRef.current = null;
       overlaysRef.current.clear();
+      indicatorSeriesRef.current.clear();
       bidLineRef.current = null;
       askLineRef.current = null;
       chart.remove();
@@ -557,6 +705,151 @@ export function PriceChart({
   }, [lines, isLight, chartVersion]);
 
   useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) {
+      return;
+    }
+
+    for (const binding of indicatorSeriesRef.current.values()) {
+      try {
+        chart.removeSeries(binding.api);
+      } catch {
+        // The series may already be gone with its pane.
+      }
+    }
+    indicatorSeriesRef.current.clear();
+
+    const remainingPanes = chart.panes().length;
+    if (remainingPanes > 1) {
+      for (let index = remainingPanes - 1; index >= 1; index -= 1) {
+        try {
+          chart.removePane(index);
+        } catch {
+          // Empty panes normally clean themselves up when their last series goes.
+        }
+      }
+    }
+
+    const mainPriceFormat = priceFormatFor(precision);
+    const levelColor = isLight ? "rgba(69, 69, 69, 0.45)" : "rgba(200, 210, 228, 0.4)";
+    const paletteColors = isLight ? palette.light : palette.dark;
+    const currentIndicators = computedIndicatorsRef.current;
+    let nextPaneIndex = 1;
+
+    for (const indicator of currentIndicators) {
+      const paneIndex = indicator.placement === "pane" ? nextPaneIndex++ : 0;
+      const fixedRange = indicator.fixedRange;
+      const autoscaleOptions = fixedRange
+        ? {
+            autoscaleInfoProvider: () => ({
+              priceRange: { minValue: fixedRange.min, maxValue: fixedRange.max },
+            }),
+          }
+        : {};
+      const priceFormat =
+        indicator.placement === "overlay"
+          ? mainPriceFormat
+          : priceFormatFor(panePrecisionFor(indicator.id, precision));
+      let levelHost: ISeriesApi<"Line"> | ISeriesApi<"Histogram"> | null = null;
+
+      for (const plot of indicator.plots) {
+        if (plot.kind === "histogram") {
+          const api = chart.addSeries(
+            HistogramSeries,
+            {
+              color: paletteColors.up,
+              base: 0,
+              priceLineVisible: false,
+              lastValueVisible: false,
+              priceScaleId: "right",
+              priceFormat,
+              ...autoscaleOptions,
+            },
+            paneIndex,
+          );
+          indicatorSeriesRef.current.set(
+            indicatorPlotKey(indicator.id, plot.key),
+            { api },
+          );
+          if (!levelHost) {
+            levelHost = api;
+          }
+          continue;
+        }
+
+        const api = chart.addSeries(
+          LineSeries,
+          {
+            color: indicatorPlotColor(plot, isLight),
+            lineWidth: plot.width ?? 2,
+            lineStyle: plot.dashed ? LineStyle.Dashed : LineStyle.Solid,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+            priceScaleId: "right",
+            priceFormat,
+            ...autoscaleOptions,
+          },
+          paneIndex,
+        );
+        indicatorSeriesRef.current.set(
+          indicatorPlotKey(indicator.id, plot.key),
+          { api },
+        );
+        if (!levelHost) {
+          levelHost = api;
+        }
+      }
+
+      if (indicator.levels && levelHost) {
+        for (const level of indicator.levels) {
+          levelHost.createPriceLine({
+            price: level.value,
+            color: levelColor,
+            lineWidth: 1,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: "",
+          });
+        }
+      }
+    }
+
+    const panes = chart.panes();
+    const total = panes.length;
+    panes.forEach((pane, index) => {
+      pane.setStretchFactor(index === 0 ? (total > 1 ? 3 : 1) : 1);
+    });
+  }, [indicatorStructureKey, chartVersion]);
+
+  useEffect(() => {
+    const bindings = indicatorSeriesRef.current;
+    const colors = isLight ? palette.light : palette.dark;
+    for (const indicator of computedIndicators) {
+      for (const plot of indicator.plots) {
+        const binding = bindings.get(indicatorPlotKey(indicator.id, plot.key));
+        if (!binding) {
+          continue;
+        }
+        if (plot.kind === "histogram") {
+          const data: HistogramData<UTCTimestamp>[] = plot.points.map((point) => ({
+            time: point.time as UTCTimestamp,
+            value: point.value,
+            color: point.value < 0 ? colors.down : colors.up,
+          }));
+          (binding.api as ISeriesApi<"Histogram">).setData(data);
+        } else {
+          const data: LineData<UTCTimestamp>[] = plot.points.map((point) => ({
+            time: point.time as UTCTimestamp,
+            value: point.value,
+          }));
+          (binding.api as ISeriesApi<"Line">).setData(data);
+        }
+      }
+    }
+  }, [computedIndicators, chartVersion, isLight, palette]);
+
+  useEffect(() => {
     const series = seriesRef.current;
     if (!series || candles.length === 0) {
       return;
@@ -578,7 +871,7 @@ export function PriceChart({
       fittedIntervalRef.current = intervalSec;
       chartRef.current?.timeScale().fitContent();
     }
-  }, [candles, isLight, intervalSec]);
+  }, [candles, isLight, intervalSec, chartVersion]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -670,6 +963,51 @@ export function PriceChart({
       role="group"
       aria-label="Candlestick price chart"
     >
+      {legendEntries.length > 0 ? (
+        <div className="pointer-events-none absolute left-2 top-1.5 z-10 flex max-w-[calc(100%-72px)] select-none flex-col items-start gap-1">
+          {legendEntries.map((entry) => (
+            <div
+              key={entry.id}
+              className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-line/50 bg-background/70 px-1.5 py-0.5 font-mono text-[9px] font-bold leading-4 text-foreground backdrop-blur-sm sm:text-[10px]"
+            >
+              <span
+                className={cn(
+                  "whitespace-nowrap uppercase tracking-wide",
+                  entry.placement === "pane" && "text-primary",
+                )}
+              >
+                {entry.title}
+              </span>
+              {entry.values.map((valueEntry) => (
+                <span
+                  key={valueEntry.key}
+                  className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: valueEntry.color }}
+                  />
+                  {entry.multiPlot ? (
+                    <span className="text-muted-foreground">
+                      {valueEntry.label}
+                    </span>
+                  ) : null}
+                  <span>
+                    {valueEntry.value === null
+                      ? "--"
+                      : formatLegendValue(
+                          entry.id,
+                          valueEntry.value,
+                          panePrecisionFor(entry.id, precision),
+                        )}
+                  </span>
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {menu ? (
         <div
           data-line-action

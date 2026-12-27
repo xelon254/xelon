@@ -42,6 +42,13 @@ import {
   type CandlePaletteId,
 } from "@/lib/trading/chart-palette";
 import {
+  INDICATORS_STORAGE_KEY,
+  buildIndicatorConfigs,
+  getIndicatorDefinition,
+  normalizeIndicatorPrefs,
+  type IndicatorPrefs,
+} from "@/lib/trading/indicators";
+import {
   clearMarketDraftLevel,
   setMarketDraftLevel,
   useMarketDraft,
@@ -58,6 +65,7 @@ import {
   usePendingDraft,
 } from "@/lib/trading/pending-draft";
 import { cn, formatPrice, formatSignedPercent } from "@/lib/utils";
+import { IndicatorMenu } from "./indicator-menu";
 
 const PriceChart = dynamic(
   () =>
@@ -286,6 +294,8 @@ type ChartPanelProps = {
   onTimeframeChange?: (label: TimeframeLabel) => void;
   paletteId?: CandlePaletteId;
   onPaletteChange?: (id: CandlePaletteId) => void;
+  indicatorPrefs?: IndicatorPrefs;
+  onIndicatorPrefsChange?: (next: IndicatorPrefs) => void;
 };
 
 function pendingPatch(
@@ -322,6 +332,8 @@ export function ChartPanel({
   onTimeframeChange,
   paletteId,
   onPaletteChange,
+  indicatorPrefs,
+  onIndicatorPrefsChange,
 }: ChartPanelProps) {
   const instrument = getInstrument(symbol);
   const { positions, pendingOrders } = useAccount();
@@ -335,6 +347,8 @@ export function ChartPanel({
     CHART_PALETTE_STORAGE_KEY,
     DEFAULT_CANDLE_PALETTE_ID,
   );
+  const [localIndicatorPrefs, setLocalIndicatorPrefs] =
+    useLocalStorage<IndicatorPrefs>(INDICATORS_STORAGE_KEY, {});
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
     label: string;
@@ -343,6 +357,21 @@ export function ChartPanel({
   const activeTimeframeLabel = timeframeLabel ?? localTimeframeLabel;
   const activePaletteId = paletteId ?? localPaletteId;
   const palette = getCandlePalette(activePaletteId);
+  const activeIndicatorPrefs = useMemo(
+    () => normalizeIndicatorPrefs(indicatorPrefs ?? localIndicatorPrefs),
+    [indicatorPrefs, localIndicatorPrefs],
+  );
+  const indicatorConfigs = useMemo(
+    () => buildIndicatorConfigs(activeIndicatorPrefs),
+    [activeIndicatorPrefs],
+  );
+  const paneIndicatorCount = useMemo(
+    () =>
+      indicatorConfigs.filter(
+        (config) => getIndicatorDefinition(config.id)?.placement === "pane",
+      ).length,
+    [indicatorConfigs],
+  );
   const timeframe =
     timeframes.find((item) => item.label === activeTimeframeLabel) ??
     timeframes[4];
@@ -360,6 +389,14 @@ export function ChartPanel({
       onPaletteChange(next);
     } else {
       setLocalPaletteId(next);
+    }
+  }
+
+  function handleIndicatorPrefsChange(next: IndicatorPrefs) {
+    if (onIndicatorPrefsChange) {
+      onIndicatorPrefsChange(next);
+    } else {
+      setLocalIndicatorPrefs(next);
     }
   }
 
@@ -672,6 +709,7 @@ export function ChartPanel({
       precision={instrument.precision}
       intervalSec={timeframe.seconds}
       palette={palette}
+      indicators={indicatorConfigs}
       lines={lines}
       onLineChange={handleLineChange}
       onLineDelete={handleLineDelete}
@@ -759,6 +797,11 @@ export function ChartPanel({
               onChange={handleTimeframeChange}
             />
 
+            <IndicatorMenu
+              prefs={activeIndicatorPrefs}
+              onChange={handleIndicatorPrefsChange}
+            />
+
             <PaletteMenu
               paletteId={activePaletteId}
               onChange={handlePaletteChange}
@@ -793,7 +836,14 @@ export function ChartPanel({
       </CardHeader>
 
       <CardContent className="flex flex-1 flex-col px-2 pb-3 sm:px-3">
-        <div className="min-h-[300px] flex-1">{chart}</div>
+        <div
+          className="flex-1"
+          style={{
+            minHeight: `${300 + Math.min(paneIndicatorCount, 4) * 68}px`,
+          }}
+        >
+          {chart}
+        </div>
       </CardContent>
 
       {deleteDialog}

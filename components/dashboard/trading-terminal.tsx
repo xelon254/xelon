@@ -34,6 +34,7 @@ import {
 import { getInstrument, watchlistSymbols } from "@/lib/mock/markets";
 import type { Quote, Quotes } from "@/lib/services/types";
 import type { CandlePaletteId } from "@/lib/trading/chart-palette";
+import type { IndicatorPrefs } from "@/lib/trading/indicators";
 import type { ClosedPosition, TradeSide } from "@/lib/trading/types";
 import { cn, formatMoney, formatPrice, formatSignedPercent } from "@/lib/utils";
 import {
@@ -42,6 +43,7 @@ import {
   TimeframeSelector,
   type TimeframeLabel,
 } from "./chart-panel";
+import { IndicatorMenu } from "./indicator-menu";
 import { OpenPositions } from "./open-positions";
 import { PendingOrders } from "./pending-orders";
 
@@ -57,6 +59,8 @@ type TradingTerminalProps = {
   onTimeframeChange: (label: TimeframeLabel) => void;
   paletteId: CandlePaletteId;
   onPaletteChange: (id: CandlePaletteId) => void;
+  indicatorPrefs: IndicatorPrefs;
+  onIndicatorPrefsChange: (next: IndicatorPrefs) => void;
   onSelectSymbol: (symbol: string) => void;
   onExit: () => void;
 };
@@ -200,6 +204,8 @@ export function TradingTerminal({
   onTimeframeChange,
   paletteId,
   onPaletteChange,
+  indicatorPrefs,
+  onIndicatorPrefsChange,
   onSelectSymbol,
   onExit,
 }: TradingTerminalProps) {
@@ -550,6 +556,10 @@ export function TradingTerminal({
               value={timeframeLabel}
               onChange={onTimeframeChange}
             />
+            <IndicatorMenu
+              prefs={indicatorPrefs}
+              onChange={onIndicatorPrefsChange}
+            />
             <PaletteMenu paletteId={paletteId} onChange={onPaletteChange} />
             <button
               type="button"
@@ -668,6 +678,8 @@ export function TradingTerminal({
           onTimeframeChange={onTimeframeChange}
           paletteId={paletteId}
           onPaletteChange={onPaletteChange}
+          indicatorPrefs={indicatorPrefs}
+          onIndicatorPrefsChange={onIndicatorPrefsChange}
         />
       </div>
 
