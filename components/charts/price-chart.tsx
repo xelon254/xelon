@@ -23,6 +23,16 @@ import {
 import type { Candle } from "@/lib/mock/ohlc";
 import type { CandlePalette } from "@/lib/trading/chart-palette";
 import {
+  DEFAULT_DRAWING_COLOR_ID,
+  MAX_DRAWINGS_PER_SYMBOL,
+  MAX_NOTE_LENGTH,
+  makeDrawingId,
+  type ChartDrawing,
+  type DrawingColorId,
+  type DrawingPoint,
+  type DrawingTool,
+} from "@/lib/trading/drawings";
+import {
   computeIndicators,
   type ComputedPlot,
   type IndicatorConfig,
@@ -30,6 +40,12 @@ import {
 } from "@/lib/trading/indicators";
 import type { TradeSide } from "@/lib/trading/types";
 import { cn, formatPrice } from "@/lib/utils";
+import {
+  ChartDrawingsPrimitive,
+  chartXToTime,
+  hitTestChartDrawing,
+  type DrawingTimeAxis,
+} from "./chart-drawings-primitive";
 
 export type ChartLineMeta =
   | { kind: "position"; id: string; field: "stopLoss" | "takeProfit" }
@@ -81,6 +97,55 @@ type PriceChartProps = {
   locked?: boolean;
   /** Fill the parent height without the card's minimum height. */
   fill?: boolean;
+  drawings?: ChartDrawing[];
+  drawingTool?: DrawingTool | null;
+  drawingColor?: DrawingColorId;
+  /** Changing this resets in-progress drawing state (e.g. symbol switch). */
+  drawingScope?: string;
+  onDrawingsChange?: (next: ChartDrawing[]) => void;
+  onDrawingToolChange?: (tool: DrawingTool | null) => void;
+};
+
+type PendingNoteState = {
+  point: DrawingPoint;
+  left: number;
+  top: number;
+};
+
+type DraftDrawingState = {
+  type: "trend" | "ray" | "rectangle";
+  start: DrawingPoint;
+  current: DrawingPoint;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  downX: number;
+  downY: number;
+  pointerDown: boolean;
+  moved: boolean;
+  stage: "first" | "second";
+};
+
+type DrawingDragState = {
+  kind: "handle" | "move";
+  drawingId: string;
+  handleIndex: number | null;
+  original: ChartDrawing;
+  current: ChartDrawing;
+  startPrice: number;
+  startTime: number;
+  downX: number;
+  downY: number;
+  startClientX: number;
+  startClientY: number;
+  moved: boolean;
+};
+
+type DrawingMenuState = {
+  id: string;
+  x: number;
+  y: number;
 };
 
 type OverlayEntry = {
@@ -110,14 +175,42 @@ type MenuState = {
 
 const HIT_RADIUS_PX = 7;
 const CLICK_SLOP_PX = 4;
-// Bid line green, Ask line red.
-const BID_LINE_COLOR = "#00FF00";
+// Bid line forest green (matches candle up color), Ask line red.
+const BID_LINE_COLOR = "#228B22";
 const ASK_LINE_COLOR = "#FF0000";
 // MT5 stop levels (SL/TP previews): Red / Lime.
 const STOP_LINE_COLOR = "#FF0000";
 const TARGET_LINE_COLOR = "#00FF00";
 
 const NO_INDICATORS: IndicatorConfig[] = [];
+const NO_DRAWINGS: ChartDrawing[] = [];
+
+function clampDrawingPrice(value: number, precision: number): number {
+  const digits = Math.min(8, Math.max(0, Math.round(precision)));
+  const factor = Math.pow(10, digits);
+  return Math.max(Math.round(value * factor) / factor, 1 / factor);
+}
+
+function drawingHintFor(tool: DrawingTool, hasDraft: boolean): string {
+  switch (tool) {
+    case "horizontal":
+      return "Click the chart to place a horizontal line · Esc to cancel";
+    case "note":
+      return "Click the chart to place a note · Esc to cancel";
+    case "trend":
+      return hasDraft
+        ? "Click the second point to finish the trend line · Esc to cancel"
+        : "Click the first point for the trend line · Esc to cancel";
+    case "ray":
+      return hasDraft
+        ? "Click the second point to finish the ray · Esc to cancel"
+        : "Click the first point for the ray · Esc to cancel";
+    case "rectangle":
+      return hasDraft
+        ? "Click the opposite corner to finish the rectangle · Esc to cancel"
+        : "Click the first corner for the rectangle · Esc to cancel";
+  }
+}
 
 type IndicatorSeriesBinding =
   | { api: ISeriesApi<"Line"> }
@@ -249,6 +342,12 @@ export function PriceChart({
   onLineDelete,
   locked = false,
   fill = false,
+  drawings = NO_DRAWINGS,
+  drawingTool = null,
+  drawingColor = DEFAULT_DRAWING_COLOR_ID,
+  drawingScope,
+  onDrawingsChange,
+  onDrawingToolChange,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -267,8 +366,32 @@ export function PriceChart({
   const onLineChangeRef = useRef(onLineChange);
   const onLineDeleteRef = useRef(onLineDelete);
   const candlesRef = useRef(candles);
+  const drawingPrimitiveRef = useRef<ChartDrawingsPrimitive | null>(null);
+  const drawingsRef = useRef(drawings);
+  const drawingToolRef = useRef(drawingTool);
+  const drawingColorRef = useRef(drawingColor);
+  const onDrawingsChangeRef = useRef(onDrawingsChange);
+  const onDrawingToolChangeRef = useRef(onDrawingToolChange);
+  const selectedDrawingIdRef = useRef<string | null>(null);
+  const draftRef = useRef<DraftDrawingState | null>(null);
+  const previewDrawingRef = useRef<ChartDrawing | null>(null);
+  const liveDrawingRef = useRef<ChartDrawing | null>(null);
+  const drawingDragRef = useRef<DrawingDragState | null>(null);
+  const pendingNoteRef = useRef<PendingNoteState | null>(null);
+  const previousDrawingToolRef = useRef(drawingTool);
+  const timeAxisRef = useRef<DrawingTimeAxis>({
+    firstTime: candles[0]?.time ?? 0,
+    intervalSec,
+  });
   const [chartVersion, setChartVersion] = useState(0);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(
+    null,
+  );
+  const [drawingMenu, setDrawingMenu] = useState<DrawingMenuState | null>(null);
+  const [pendingNote, setPendingNote] = useState<PendingNoteState | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [hasDraft, setHasDraft] = useState(false);
   const [fontsReady, setFontsReady] = useState(false);
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
@@ -313,6 +436,181 @@ export function PriceChart({
   onLineChangeRef.current = onLineChange;
   onLineDeleteRef.current = onLineDelete;
   candlesRef.current = candles;
+  timeAxisRef.current = {
+    firstTime: candles[0]?.time ?? 0,
+    intervalSec,
+  };
+  drawingsRef.current = drawings;
+  drawingToolRef.current = drawingTool;
+  drawingColorRef.current = drawingColor;
+  onDrawingsChangeRef.current = onDrawingsChange;
+  onDrawingToolChangeRef.current = onDrawingToolChange;
+
+  function selectDrawing(id: string | null) {
+    selectedDrawingIdRef.current = id;
+    setSelectedDrawingId(id);
+    drawingPrimitiveRef.current?.setData({ selectedId: id });
+  }
+
+  function commitDrawings(next: ChartDrawing[]) {
+    const limited =
+      next.length > MAX_DRAWINGS_PER_SYMBOL
+        ? next.slice(next.length - MAX_DRAWINGS_PER_SYMBOL)
+        : next;
+    drawingsRef.current = limited;
+    drawingPrimitiveRef.current?.setData({ drawings: limited });
+    onDrawingsChangeRef.current?.(limited);
+  }
+
+  function resetDrawingTool() {
+    drawingToolRef.current = null;
+    onDrawingToolChangeRef.current?.(null);
+  }
+
+  function clearDraftPreview() {
+    draftRef.current = null;
+    previewDrawingRef.current = null;
+    drawingPrimitiveRef.current?.setPreview(null);
+    setHasDraft(false);
+  }
+
+  function closePendingNote() {
+    pendingNoteRef.current = null;
+    setPendingNote(null);
+    setNoteText("");
+  }
+
+  function deleteDrawingById(id: string) {
+    const current = drawingsRef.current;
+    const next = current.filter((drawing) => drawing.id !== id);
+    if (next.length === current.length) {
+      return;
+    }
+    if (selectedDrawingIdRef.current === id) {
+      selectDrawing(null);
+    }
+    setDrawingMenu(null);
+    commitDrawings(next);
+  }
+
+  function submitPendingNote() {
+    const pending = pendingNoteRef.current;
+    const text = noteText.trim().slice(0, MAX_NOTE_LENGTH);
+    if (!pending || !text) {
+      return;
+    }
+    const drawing: ChartDrawing = {
+      id: makeDrawingId(),
+      type: "note",
+      points: [{ ...pending.point }],
+      color: drawingColorRef.current,
+      text,
+    };
+    closePendingNote();
+    commitDrawings([...drawingsRef.current, drawing]);
+  }
+
+  useEffect(() => {
+    if (previousDrawingToolRef.current === drawingTool) {
+      return;
+    }
+    previousDrawingToolRef.current = drawingTool;
+    draftRef.current = null;
+    previewDrawingRef.current = null;
+    drawingPrimitiveRef.current?.setPreview(null);
+    setHasDraft(false);
+    if (drawingTool) {
+      pendingNoteRef.current = null;
+      setPendingNote(null);
+      setNoteText("");
+      if (selectedDrawingIdRef.current) {
+        selectDrawing(null);
+      }
+      setDrawingMenu(null);
+    }
+  }, [drawingTool]);
+
+  useEffect(() => {
+    const primitive = drawingPrimitiveRef.current;
+    pendingNoteRef.current = null;
+    setPendingNote(null);
+    setNoteText("");
+    draftRef.current = null;
+    previewDrawingRef.current = null;
+    liveDrawingRef.current = null;
+    drawingDragRef.current = null;
+    primitive?.setPreview(null);
+    primitive?.setLiveDrawing(null);
+    selectedDrawingIdRef.current = null;
+    setSelectedDrawingId(null);
+    setDrawingMenu(null);
+    setHasDraft(false);
+    primitive?.setData({ selectedId: null });
+  }, [drawingScope]);
+
+  useEffect(() => {
+    const selected = selectedDrawingIdRef.current;
+    if (selected && !drawings.some((drawing) => drawing.id === selected)) {
+      selectedDrawingIdRef.current = null;
+      setSelectedDrawingId(null);
+      setDrawingMenu(null);
+      drawingPrimitiveRef.current?.setData({ selectedId: null });
+    }
+  }, [drawings]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === "Escape") {
+        if (pendingNoteRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          closePendingNote();
+          return;
+        }
+        if (draftRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          clearDraftPreview();
+          resetDrawingTool();
+          return;
+        }
+        if (drawingToolRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          resetDrawingTool();
+          return;
+        }
+        if (selectedDrawingIdRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          selectDrawing(null);
+          setDrawingMenu(null);
+        }
+      }
+      if (
+        (event.key === "Delete" || event.key === "Backspace") &&
+        selectedDrawingIdRef.current
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        deleteDrawingById(selectedDrawingIdRef.current);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -428,7 +726,175 @@ export function PriceChart({
     overlaysRef.current.clear();
     indicatorSeriesRef.current.clear();
     fittedIntervalRef.current = null;
+    const drawingPrimitive = new ChartDrawingsPrimitive();
+    series.attachPrimitive(drawingPrimitive);
+    drawingPrimitiveRef.current = drawingPrimitive;
     setChartVersion((version) => version + 1);
+
+    function mainPaneBounds() {
+      const height = chart.panes()[0]?.getHeight() ?? container!.clientHeight;
+      const width = chart.timeScale().width() || container!.clientWidth;
+      return { width, height };
+    }
+
+    function isWithinMainPane(x: number, y: number) {
+      const bounds = mainPaneBounds();
+      return x >= 0 && y >= 0 && x <= bounds.width && y <= bounds.height;
+    }
+
+    function pointAtPixel(x: number, y: number): DrawingPoint | null {
+      const currentSeries = seriesRef.current;
+      if (!currentSeries) {
+        return null;
+      }
+      const rawPrice = currentSeries.coordinateToPrice(y);
+      const time = chartXToTime(chart, x, timeAxisRef.current);
+      if (rawPrice === null || time === null) {
+        return null;
+      }
+      return {
+        time,
+        price: clampDrawingPrice(rawPrice, precisionRef.current),
+      };
+    }
+
+    function capturePointer(pointerId: number) {
+      try {
+        container!.setPointerCapture(pointerId);
+      } catch {
+        // Synthetic or already-released pointers cannot be captured.
+      }
+    }
+
+    function releasePointer(pointerId: number) {
+      try {
+        if (container!.hasPointerCapture(pointerId)) {
+          container!.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // The pointer may already be gone.
+      }
+    }
+
+    function updateDraftPreview(draft: DraftDrawingState) {
+      const preview: ChartDrawing = {
+        id: "preview",
+        type: draft.type,
+        points: [{ ...draft.start }, { ...draft.current }],
+        color: drawingColorRef.current,
+      };
+      previewDrawingRef.current = preview;
+      drawingPrimitiveRef.current?.setPreview(preview);
+    }
+
+    function finishDraft() {
+      const draft = draftRef.current;
+      if (!draft) {
+        return;
+      }
+      const drawing: ChartDrawing = {
+        id: makeDrawingId(),
+        type: draft.type,
+        points: [{ ...draft.start }, { ...draft.current }],
+        color: drawingColorRef.current,
+      };
+      draftRef.current = null;
+      previewDrawingRef.current = null;
+      drawingPrimitiveRef.current?.setPreview(null);
+      setHasDraft(false);
+      commitDrawings([...drawingsRef.current, drawing]);
+      resetDrawingTool();
+    }
+
+    function openPendingNote(
+      point: DrawingPoint,
+      localX: number,
+      localY: number,
+    ) {
+      const width = 232;
+      const left = Math.min(
+        Math.max(localX + 10, 8),
+        Math.max(container!.clientWidth - width - 8, 8),
+      );
+      const top = Math.min(
+        Math.max(localY - 16, 8),
+        Math.max(container!.clientHeight - 136, 8),
+      );
+      const pending: PendingNoteState = { point: { ...point }, left, top };
+      pendingNoteRef.current = pending;
+      setPendingNote(pending);
+      setNoteText("");
+      resetDrawingTool();
+    }
+
+    function beginToolPlacement(
+      event: PointerEvent,
+      localX: number,
+      localY: number,
+      point: DrawingPoint,
+    ) {
+      const tool = drawingToolRef.current;
+      if (!tool) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(null);
+      setDrawingMenu(null);
+      if (selectedDrawingIdRef.current) {
+        selectDrawing(null);
+      }
+
+      if (tool === "horizontal") {
+        const drawing: ChartDrawing = {
+          id: makeDrawingId(),
+          type: "horizontal",
+          points: [{ ...point }],
+          color: drawingColorRef.current,
+        };
+        commitDrawings([...drawingsRef.current, drawing]);
+        resetDrawingTool();
+        return;
+      }
+      if (tool === "note") {
+        openPendingNote(point, localX, localY);
+        return;
+      }
+
+      const existing = draftRef.current;
+      if (existing) {
+        existing.stage = "second";
+        existing.pointerDown = true;
+        existing.moved = false;
+        existing.downX = localX;
+        existing.downY = localY;
+        existing.current = { ...point };
+        existing.currentX = localX;
+        existing.currentY = localY;
+        updateDraftPreview(existing);
+        capturePointer(event.pointerId);
+        return;
+      }
+
+      const draft: DraftDrawingState = {
+        type: tool,
+        start: { ...point },
+        current: { ...point },
+        startX: localX,
+        startY: localY,
+        currentX: localX,
+        currentY: localY,
+        downX: localX,
+        downY: localY,
+        pointerDown: true,
+        moved: false,
+        stage: "first",
+      };
+      draftRef.current = draft;
+      setHasDraft(true);
+      updateDraftPreview(draft);
+      capturePointer(event.pointerId);
+    }
 
     function findDraggableAt(y: number) {
       const currentSeries = seriesRef.current;
@@ -480,6 +946,51 @@ export function PriceChart({
       previewLineRef.current.applyOptions({ price, color, title });
     }
 
+    function handleTouchStart(event: TouchEvent) {
+      if (event.touches.length !== 1) {
+        return;
+      }
+      if (
+        event.target instanceof Element &&
+        (event.target.closest("[data-line-action]") ||
+          event.target.closest("[data-drawing-action]"))
+      ) {
+        return;
+      }
+      const touch = event.touches[0];
+      const rect = container!.getBoundingClientRect();
+      const localX = touch.clientX - rect.left;
+      const localY = touch.clientY - rect.top;
+      let shouldCapture = false;
+      if (pendingNoteRef.current) {
+        shouldCapture = true;
+      } else if (drawingToolRef.current) {
+        shouldCapture = isWithinMainPane(localX, localY);
+      } else if (isWithinMainPane(localX, localY)) {
+        const currentSeries = seriesRef.current;
+        if (findDraggableAt(localY)) {
+          shouldCapture = true;
+        } else if (currentSeries && drawingsRef.current.length > 0) {
+          shouldCapture = Boolean(
+            hitTestChartDrawing({
+              chart,
+              series: currentSeries,
+              drawings: drawingsRef.current,
+              axis: timeAxisRef.current,
+              bounds: mainPaneBounds(),
+              x: localX,
+              y: localY,
+              selectedId: selectedDrawingIdRef.current,
+            }),
+          );
+        }
+      }
+      if (shouldCapture) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+
     function handlePointerDown(event: PointerEvent) {
       const currentSeries = seriesRef.current;
       if (!currentSeries) {
@@ -487,37 +998,108 @@ export function PriceChart({
       }
       if (
         event.target instanceof Element &&
-        event.target.closest("[data-line-action]")
+        (event.target.closest("[data-line-action]") ||
+          event.target.closest("[data-drawing-action]"))
       ) {
         return;
       }
       setMenu(null);
+      setDrawingMenu(null);
       const rect = container!.getBoundingClientRect();
+      const localX = event.clientX - rect.left;
       const localY = event.clientY - rect.top;
-      const entry = findDraggableAt(localY);
-      if (!entry) {
+
+      if (pendingNoteRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        closePendingNote();
         return;
       }
-      event.preventDefault();
-      event.stopPropagation();
-      draggingRef.current = {
-        key: entry.line.key,
-        price: entry.price,
-        originalPrice: entry.price,
-        anchor: anchorMetaOf(entry.line.meta),
-        field: null,
-        startX: event.clientX,
-        startY: event.clientY,
-        downX: event.clientX - rect.left,
-        downY: localY,
-        moved: false,
-      };
-      try {
-        container!.setPointerCapture(event.pointerId);
-      } catch {
-        // Synthetic or already-released pointers cannot be captured.
+
+      if (drawingToolRef.current) {
+        if (!isWithinMainPane(localX, localY)) {
+          return;
+        }
+        const point = pointAtPixel(localX, localY);
+        if (!point) {
+          return;
+        }
+        beginToolPlacement(event, localX, localY, point);
+        return;
       }
-      container!.style.cursor = "grabbing";
+
+      const entry = findDraggableAt(localY);
+      if (entry) {
+        event.preventDefault();
+        event.stopPropagation();
+        setDrawingMenu(null);
+        if (selectedDrawingIdRef.current) {
+          selectDrawing(null);
+        }
+        draggingRef.current = {
+          key: entry.line.key,
+          price: entry.price,
+          originalPrice: entry.price,
+          anchor: anchorMetaOf(entry.line.meta),
+          field: null,
+          startX: event.clientX,
+          startY: event.clientY,
+          downX: localX,
+          downY: localY,
+          moved: false,
+        };
+        capturePointer(event.pointerId);
+        container!.style.cursor = "grabbing";
+        return;
+      }
+
+      const currentDrawings = drawingsRef.current;
+      if (currentDrawings.length > 0 && isWithinMainPane(localX, localY)) {
+        const hit = hitTestChartDrawing({
+          chart,
+          series: currentSeries,
+          drawings: currentDrawings,
+          axis: timeAxisRef.current,
+          bounds: mainPaneBounds(),
+          x: localX,
+          y: localY,
+          selectedId: selectedDrawingIdRef.current,
+        });
+        if (hit) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (selectedDrawingIdRef.current !== hit.drawing.id) {
+            selectDrawing(hit.drawing.id);
+          }
+          const rawPrice = currentSeries.coordinateToPrice(localY);
+          const pointerTime = chartXToTime(chart, localX, timeAxisRef.current);
+          if (rawPrice === null || pointerTime === null) {
+            return;
+          }
+          drawingDragRef.current = {
+            kind: hit.handleIndex !== null ? "handle" : "move",
+            drawingId: hit.drawing.id,
+            handleIndex: hit.handleIndex,
+            original: hit.drawing,
+            current: hit.drawing,
+            startPrice: rawPrice,
+            startTime: pointerTime,
+            downX: localX,
+            downY: localY,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            moved: false,
+          };
+          capturePointer(event.pointerId);
+          container!.style.cursor = "grabbing";
+          return;
+        }
+      }
+
+      setDrawingMenu(null);
+      if (selectedDrawingIdRef.current) {
+        selectDrawing(null);
+      }
     }
 
     function handlePointerMove(event: PointerEvent) {
@@ -526,10 +1108,136 @@ export function PriceChart({
         return;
       }
       const rect = container!.getBoundingClientRect();
+      const x = event.clientX - rect.left;
       const y = event.clientY - rect.top;
+
+      const draft = draftRef.current;
+      if (draft) {
+        const bounds = mainPaneBounds();
+        if (
+          draft.pointerDown &&
+          !draft.moved &&
+          (Math.abs(x - draft.downX) >= CLICK_SLOP_PX ||
+            Math.abs(y - draft.downY) >= CLICK_SLOP_PX)
+        ) {
+          draft.moved = true;
+        }
+        const clampedX = Math.min(Math.max(x, 0), bounds.width);
+        const clampedY = Math.min(Math.max(y, 0), bounds.height);
+        const point = pointAtPixel(clampedX, clampedY);
+        if (point) {
+          draft.current = point;
+          draft.currentX = clampedX;
+          draft.currentY = clampedY;
+          updateDraftPreview(draft);
+        }
+        if (drawingToolRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          container!.style.cursor = "crosshair";
+          return;
+        }
+      }
+
+      const drawingDrag = drawingDragRef.current;
+      if (drawingDrag) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!drawingDrag.moved) {
+          if (
+            Math.abs(event.clientX - drawingDrag.startClientX) <
+              CLICK_SLOP_PX &&
+            Math.abs(event.clientY - drawingDrag.startClientY) < CLICK_SLOP_PX
+          ) {
+            return;
+          }
+          drawingDrag.moved = true;
+        }
+        const rawPrice = currentSeries.coordinateToPrice(y);
+        const time = chartXToTime(chart, x, timeAxisRef.current);
+        if (rawPrice === null || time === null) {
+          return;
+        }
+        const digits = precisionRef.current;
+        let next: ChartDrawing;
+        if (drawingDrag.kind === "handle" && drawingDrag.handleIndex !== null) {
+          const points = drawingDrag.original.points.map((point) => ({
+            ...point,
+          }));
+          const pointIndex = drawingDrag.handleIndex;
+          if (points[pointIndex]) {
+            if (drawingDrag.original.type === "horizontal") {
+              points[0] = {
+                ...points[0],
+                price: clampDrawingPrice(rawPrice, digits),
+              };
+            } else {
+              points[pointIndex] = {
+                time,
+                price: clampDrawingPrice(rawPrice, digits),
+              };
+            }
+          }
+          next = { ...drawingDrag.original, points };
+        } else if (drawingDrag.original.type === "horizontal") {
+          const first = drawingDrag.original.points[0];
+          next = {
+            ...drawingDrag.original,
+            points: [
+              {
+                ...first,
+                price: clampDrawingPrice(rawPrice, digits),
+              },
+            ],
+          };
+        } else {
+          const priceDelta = rawPrice - drawingDrag.startPrice;
+          const timeDelta = time - drawingDrag.startTime;
+          next = {
+            ...drawingDrag.original,
+            points: drawingDrag.original.points.map((point) => ({
+              time: point.time + timeDelta,
+              price: clampDrawingPrice(point.price + priceDelta, digits),
+            })),
+          };
+        }
+        drawingDrag.current = next;
+        liveDrawingRef.current = next;
+        drawingPrimitiveRef.current?.setLiveDrawing(next);
+        return;
+      }
+
       const drag = draggingRef.current;
       if (!drag) {
-        container!.style.cursor = findDraggableAt(y) ? "ns-resize" : "";
+        if (drawingToolRef.current) {
+          container!.style.cursor = "crosshair";
+          return;
+        }
+        if (findDraggableAt(y)) {
+          container!.style.cursor = "ns-resize";
+          return;
+        }
+        const hit =
+          drawingsRef.current.length > 0 && isWithinMainPane(x, y)
+            ? hitTestChartDrawing({
+                chart,
+                series: currentSeries,
+                drawings: drawingsRef.current,
+                axis: timeAxisRef.current,
+                bounds: mainPaneBounds(),
+                x,
+                y,
+                selectedId: selectedDrawingIdRef.current,
+              })
+            : null;
+        if (hit) {
+          container!.style.cursor =
+            hit.handleIndex !== null || hit.drawing.type !== "horizontal"
+              ? "grab"
+              : "ns-resize";
+        } else {
+          container!.style.cursor = "";
+        }
         return;
       }
       event.preventDefault();
@@ -569,6 +1277,100 @@ export function PriceChart({
     }
 
     function finishDrag(event: PointerEvent) {
+      if (event.type === "pointercancel") {
+        const draft = draftRef.current;
+        if (draft?.pointerDown) {
+          draft.pointerDown = false;
+          releasePointer(event.pointerId);
+          draftRef.current = null;
+          previewDrawingRef.current = null;
+          drawingPrimitiveRef.current?.setPreview(null);
+          setHasDraft(false);
+          resetDrawingTool();
+        }
+        if (drawingDragRef.current) {
+          drawingDragRef.current = null;
+          releasePointer(event.pointerId);
+          liveDrawingRef.current = null;
+          drawingPrimitiveRef.current?.setLiveDrawing(null);
+          container!.style.cursor = "";
+        }
+        return;
+      }
+
+      const draft = draftRef.current;
+      if (draft && draft.pointerDown) {
+        event.preventDefault();
+        event.stopPropagation();
+        draft.pointerDown = false;
+        releasePointer(event.pointerId);
+        if (draft.stage === "first") {
+          if (draft.moved) {
+            if (
+              Math.hypot(
+                draft.currentX - draft.startX,
+                draft.currentY - draft.startY,
+              ) >= CLICK_SLOP_PX
+            ) {
+              finishDraft();
+            } else {
+              draft.moved = false;
+            }
+          }
+          return;
+        }
+        if (draft.stage === "second") {
+          if (
+            Math.hypot(
+              draft.currentX - draft.startX,
+              draft.currentY - draft.startY,
+            ) >= 3
+          ) {
+            finishDraft();
+          } else {
+            draft.stage = "first";
+            draft.moved = false;
+            updateDraftPreview(draft);
+          }
+        }
+        return;
+      }
+
+      const drawingDrag = drawingDragRef.current;
+      if (drawingDrag) {
+        event.preventDefault();
+        event.stopPropagation();
+        drawingDragRef.current = null;
+        releasePointer(event.pointerId);
+        container!.style.cursor = "";
+        drawingPrimitiveRef.current?.setLiveDrawing(null);
+        liveDrawingRef.current = null;
+        if (drawingDrag.moved) {
+          const current = drawingDrag.current;
+          commitDrawings(
+            drawingsRef.current.map((drawing) =>
+              drawing.id === current.id ? current : drawing,
+            ),
+          );
+          setDrawingMenu(null);
+        } else {
+          const width = container!.clientWidth;
+          const height = container!.clientHeight;
+          setDrawingMenu({
+            id: drawingDrag.drawingId,
+            x: Math.min(
+              Math.max(drawingDrag.downX, 14),
+              Math.max(width - 14, 24),
+            ),
+            y: Math.min(
+              Math.max(drawingDrag.downY, 14),
+              Math.max(height - 14, 24),
+            ),
+          });
+        }
+        return;
+      }
+
       const drag = draggingRef.current;
       if (!drag) {
         return;
@@ -576,13 +1378,7 @@ export function PriceChart({
       draggingRef.current = null;
       container!.style.cursor = "";
       clearPreview();
-      try {
-        if (container!.hasPointerCapture(event.pointerId)) {
-          container!.releasePointerCapture(event.pointerId);
-        }
-      } catch {
-        // The pointer may already be gone.
-      }
+      releasePointer(event.pointerId);
 
       const entry = overlaysRef.current.get(drag.key);
 
@@ -630,18 +1426,25 @@ export function PriceChart({
     container.addEventListener("pointermove", handlePointerMove, true);
     container.addEventListener("pointerup", finishDrag, true);
     container.addEventListener("pointercancel", finishDrag, true);
+    container.addEventListener("touchstart", handleTouchStart, {
+      capture: true,
+      passive: false,
+    });
 
     return () => {
       container.removeEventListener("pointerdown", handlePointerDown, true);
       container.removeEventListener("pointermove", handlePointerMove, true);
       container.removeEventListener("pointerup", finishDrag, true);
       container.removeEventListener("pointercancel", finishDrag, true);
+      container.removeEventListener("touchstart", handleTouchStart, true);
       draggingRef.current = null;
+      drawingDragRef.current = null;
       previewLineRef.current = null;
       overlaysRef.current.clear();
       indicatorSeriesRef.current.clear();
       bidLineRef.current = null;
       askLineRef.current = null;
+      drawingPrimitiveRef.current = null;
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
@@ -651,17 +1454,49 @@ export function PriceChart({
 
   const bidPrice = bid ?? livePrice;
   const askPrice = ask ?? livePrice;
+  const firstCandleTime = candles[0]?.time ?? 0;
+
+  useEffect(() => {
+    const primitive = drawingPrimitiveRef.current;
+    if (!primitive) {
+      return;
+    }
+    primitive.setData({
+      drawings,
+      selectedId: selectedDrawingIdRef.current,
+      axis: timeAxisRef.current,
+      isLight,
+    });
+    primitive.setPreview(previewDrawingRef.current);
+    primitive.setLiveDrawing(liveDrawingRef.current);
+  }, [drawings, chartVersion, isLight, intervalSec, firstCandleTime]);
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) {
       return;
     }
+    const interactionLocked =
+      locked || Boolean(drawingTool) || Boolean(pendingNote);
     chart.applyOptions({
-      handleScroll: !locked,
-      handleScale: !locked,
+      handleScroll: !interactionLocked,
+      handleScale: !interactionLocked,
     });
-  }, [locked, chartVersion]);
+  }, [locked, drawingTool, pendingNote, chartVersion]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+    container.style.touchAction =
+      drawingTool || pendingNote ? "none" : "";
+    if (drawingTool) {
+      container.style.cursor = "crosshair";
+    } else if (!draggingRef.current && !drawingDragRef.current) {
+      container.style.cursor = "";
+    }
+  }, [drawingTool, pendingNote, chartVersion]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -1026,6 +1861,83 @@ export function PriceChart({
               ))}
             </div>
           ))}
+        </div>
+      ) : null}
+      {drawingTool ? (
+        <div className="pointer-events-none absolute bottom-8 left-1/2 z-20 w-max max-w-[calc(100%-16px)] -translate-x-1/2 select-none rounded-full border border-primary/40 bg-background/90 px-3 py-1 text-center text-[10px] font-bold leading-4 text-foreground shadow-[0_4px_18px_rgba(0,0,0,0.35)] backdrop-blur-sm">
+          {drawingHintFor(drawingTool, hasDraft)}
+        </div>
+      ) : null}
+      {pendingNote ? (
+        <form
+          data-drawing-action
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitPendingNote();
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          className="absolute z-30 w-[232px] rounded-xl border border-line bg-background p-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.45)]"
+          style={{ left: pendingNote.left, top: pendingNote.top }}
+        >
+          <span className="mb-1.5 block text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+            Chart note
+          </span>
+          <input
+            aria-label="Chart note"
+            autoFocus
+            value={noteText}
+            maxLength={MAX_NOTE_LENGTH}
+            onChange={(event) => setNoteText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closePendingNote();
+              }
+            }}
+            placeholder="e.g. Resistance retest"
+            className="h-8 w-full rounded-lg border border-line bg-panel-soft px-2 text-[11px] font-bold text-foreground outline-none placeholder:text-muted-foreground focus:border-primary/60"
+          />
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="font-mono text-[9px] font-bold tabular-nums text-muted-foreground">
+              {noteText.length}/{MAX_NOTE_LENGTH}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={closePendingNote}
+                className="h-7 rounded-lg border border-line bg-panel-soft px-2 text-[10px] font-bold text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!noteText.trim()}
+                className="h-7 rounded-lg bg-primary px-2.5 text-[10px] font-bold text-primary-foreground transition-opacity disabled:opacity-40"
+              >
+                Add note
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+      {drawingMenu &&
+      drawings.some((drawing) => drawing.id === drawingMenu.id) ? (
+        <div
+          data-drawing-action
+          className="absolute z-30 -translate-y-1/2"
+          style={{ left: drawingMenu.x, top: drawingMenu.y }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            aria-label="Delete drawing"
+            title="Delete drawing"
+            onClick={() => deleteDrawingById(drawingMenu.id)}
+            className="grid h-6 w-6 place-items-center rounded-full bg-loss text-background shadow-[0_2px_10px_rgba(0,0,0,0.45)] transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+          </button>
         </div>
       ) : null}
       {menu ? (

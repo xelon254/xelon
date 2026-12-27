@@ -14,6 +14,17 @@ import {
   type CandlePaletteId,
 } from "@/lib/trading/chart-palette";
 import {
+  DEFAULT_DRAWING_COLOR_ID,
+  DRAWINGS_STORAGE_KEY,
+  DRAWING_COLOR_STORAGE_KEY,
+  normalizeDrawingStore,
+  normalizeDrawings,
+  type ChartDrawing,
+  type DrawingColorId,
+  type DrawingStore,
+  type DrawingTool,
+} from "@/lib/trading/drawings";
+import {
   INDICATORS_STORAGE_KEY,
   normalizeIndicatorPrefs,
   type IndicatorPrefs,
@@ -29,6 +40,7 @@ import { TradingTerminal } from "./trading-terminal";
 import { Watchlist } from "./watchlist";
 
 const FALLBACK_SYMBOL = "XAUUSD";
+const NO_DRAWINGS: ChartDrawing[] = [];
 
 export function DashboardView() {
   const { quotes, mode } = useMarketData();
@@ -46,13 +58,38 @@ export function DashboardView() {
     INDICATORS_STORAGE_KEY,
     {},
   );
+  const [drawingStore, setDrawingStore] = useLocalStorage<DrawingStore>(
+    DRAWINGS_STORAGE_KEY,
+    {},
+  );
+  const [drawingColor, setDrawingColor] = useLocalStorage<DrawingColorId>(
+    DRAWING_COLOR_STORAGE_KEY,
+    DEFAULT_DRAWING_COLOR_ID,
+  );
+  const [drawingTool, setDrawingTool] = useState<DrawingTool | null>(null);
   const normalizedIndicatorPrefs = useMemo(
     () => normalizeIndicatorPrefs(indicatorPrefs),
     [indicatorPrefs],
   );
+  const normalizedDrawingStore = useMemo(
+    () => normalizeDrawingStore(drawingStore),
+    [drawingStore],
+  );
 
   function handleIndicatorPrefsChange(next: IndicatorPrefs) {
     setIndicatorPrefs(normalizeIndicatorPrefs(next));
+  }
+
+  function handleDrawingsChange(next: ChartDrawing[]) {
+    const cleaned = normalizeDrawings(next);
+    setDrawingStore((current) => {
+      const base = normalizeDrawingStore(current);
+      if (cleaned.length === 0) {
+        delete base[selectedSymbol];
+        return base;
+      }
+      return { ...base, [selectedSymbol]: cleaned };
+    });
   }
 
   useEffect(() => {
@@ -87,6 +124,11 @@ export function DashboardView() {
     : FALLBACK_SYMBOL;
   const query = searchParams.get("q") ?? "";
   const quote = quotes[selectedSymbol];
+  const activeDrawings = normalizedDrawingStore[selectedSymbol] ?? NO_DRAWINGS;
+
+  useEffect(() => {
+    setDrawingTool(null);
+  }, [selectedSymbol, zoomed]);
 
   function setParams(next: { symbol?: string | null; q?: string | null }) {
     const params = new URLSearchParams(searchParams.toString());
@@ -157,6 +199,12 @@ export function DashboardView() {
             onPaletteChange={setPaletteId}
             indicatorPrefs={normalizedIndicatorPrefs}
             onIndicatorPrefsChange={handleIndicatorPrefsChange}
+            drawings={activeDrawings}
+            onDrawingsChange={handleDrawingsChange}
+            drawingTool={drawingTool}
+            onDrawingToolChange={setDrawingTool}
+            drawingColor={drawingColor}
+            onDrawingColorChange={setDrawingColor}
             zoomed={zoomed}
             onToggleZoom={() => setZoomed(true)}
           />
@@ -190,6 +238,12 @@ export function DashboardView() {
           onPaletteChange={setPaletteId}
           indicatorPrefs={normalizedIndicatorPrefs}
           onIndicatorPrefsChange={handleIndicatorPrefsChange}
+          drawings={activeDrawings}
+          onDrawingsChange={handleDrawingsChange}
+          drawingTool={drawingTool}
+          onDrawingToolChange={setDrawingTool}
+          drawingColor={drawingColor}
+          onDrawingColorChange={setDrawingColor}
           onSelectSymbol={(symbol) => setParams({ symbol })}
           onExit={() => setZoomed(false)}
         />

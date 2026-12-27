@@ -42,6 +42,17 @@ import {
   type CandlePaletteId,
 } from "@/lib/trading/chart-palette";
 import {
+  DEFAULT_DRAWING_COLOR_ID,
+  DRAWINGS_STORAGE_KEY,
+  DRAWING_COLOR_STORAGE_KEY,
+  normalizeDrawingStore,
+  normalizeDrawings,
+  type ChartDrawing,
+  type DrawingColorId,
+  type DrawingStore,
+  type DrawingTool,
+} from "@/lib/trading/drawings";
+import {
   INDICATORS_STORAGE_KEY,
   buildIndicatorConfigs,
   getIndicatorDefinition,
@@ -65,6 +76,7 @@ import {
   usePendingDraft,
 } from "@/lib/trading/pending-draft";
 import { cn, formatPrice, formatSignedPercent } from "@/lib/utils";
+import { DrawingMenu } from "./drawing-menu";
 import { IndicatorMenu } from "./indicator-menu";
 
 const PriceChart = dynamic(
@@ -296,7 +308,15 @@ type ChartPanelProps = {
   onPaletteChange?: (id: CandlePaletteId) => void;
   indicatorPrefs?: IndicatorPrefs;
   onIndicatorPrefsChange?: (next: IndicatorPrefs) => void;
+  drawings?: ChartDrawing[];
+  onDrawingsChange?: (next: ChartDrawing[]) => void;
+  drawingTool?: DrawingTool | null;
+  onDrawingToolChange?: (tool: DrawingTool | null) => void;
+  drawingColor?: DrawingColorId;
+  onDrawingColorChange?: (color: DrawingColorId) => void;
 };
+
+const NO_DRAWINGS: ChartDrawing[] = [];
 
 function pendingPatch(
   field: "triggerPrice" | "limitPrice" | "stopLoss" | "takeProfit",
@@ -334,6 +354,12 @@ export function ChartPanel({
   onPaletteChange,
   indicatorPrefs,
   onIndicatorPrefsChange,
+  drawings,
+  onDrawingsChange,
+  drawingTool,
+  onDrawingToolChange,
+  drawingColor,
+  onDrawingColorChange,
 }: ChartPanelProps) {
   const instrument = getInstrument(symbol);
   const { positions, pendingOrders } = useAccount();
@@ -349,6 +375,15 @@ export function ChartPanel({
   );
   const [localIndicatorPrefs, setLocalIndicatorPrefs] =
     useLocalStorage<IndicatorPrefs>(INDICATORS_STORAGE_KEY, {});
+  const [localDrawingStore, setLocalDrawingStore] =
+    useLocalStorage<DrawingStore>(DRAWINGS_STORAGE_KEY, {});
+  const [localDrawingColor, setLocalDrawingColor] =
+    useLocalStorage<DrawingColorId>(
+      DRAWING_COLOR_STORAGE_KEY,
+      DEFAULT_DRAWING_COLOR_ID,
+    );
+  const [localDrawingTool, setLocalDrawingTool] =
+    useState<DrawingTool | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
     label: string;
@@ -361,6 +396,16 @@ export function ChartPanel({
     () => normalizeIndicatorPrefs(indicatorPrefs ?? localIndicatorPrefs),
     [indicatorPrefs, localIndicatorPrefs],
   );
+  const normalizedDrawingStore = useMemo(
+    () => normalizeDrawingStore(localDrawingStore),
+    [localDrawingStore],
+  );
+  const activeDrawings =
+    drawings ?? normalizedDrawingStore[symbol] ?? NO_DRAWINGS;
+  const activeDrawingTool =
+    drawingTool === undefined ? localDrawingTool : drawingTool;
+  const activeDrawingColor =
+    drawingColor ?? localDrawingColor ?? DEFAULT_DRAWING_COLOR_ID;
   const indicatorConfigs = useMemo(
     () => buildIndicatorConfigs(activeIndicatorPrefs),
     [activeIndicatorPrefs],
@@ -399,6 +444,44 @@ export function ChartPanel({
       setLocalIndicatorPrefs(next);
     }
   }
+
+  function handleDrawingToolChange(next: DrawingTool | null) {
+    if (onDrawingToolChange) {
+      onDrawingToolChange(next);
+    } else {
+      setLocalDrawingTool(next);
+    }
+  }
+
+  function handleDrawingColorChange(next: DrawingColorId) {
+    if (onDrawingColorChange) {
+      onDrawingColorChange(next);
+    } else {
+      setLocalDrawingColor(next);
+    }
+  }
+
+  function handleDrawingsChange(next: ChartDrawing[]) {
+    if (onDrawingsChange) {
+      onDrawingsChange(next);
+      return;
+    }
+    const cleaned = normalizeDrawings(next);
+    setLocalDrawingStore((current) => {
+      const base = normalizeDrawingStore(current);
+      if (cleaned.length === 0) {
+        delete base[symbol];
+        return base;
+      }
+      return { ...base, [symbol]: cleaned };
+    });
+  }
+
+  useEffect(() => {
+    if (drawingTool === undefined) {
+      setLocalDrawingTool(null);
+    }
+  }, [symbol, drawingTool]);
 
   const candles = useMarketCandles({
     symbol,
@@ -715,6 +798,12 @@ export function ChartPanel({
       onLineDelete={handleLineDelete}
       locked={locked}
       fill={variant === "terminal"}
+      drawings={activeDrawings}
+      drawingTool={activeDrawingTool}
+      drawingColor={activeDrawingColor}
+      drawingScope={symbol}
+      onDrawingsChange={handleDrawingsChange}
+      onDrawingToolChange={handleDrawingToolChange}
     />
   );
 
@@ -800,6 +889,15 @@ export function ChartPanel({
             <IndicatorMenu
               prefs={activeIndicatorPrefs}
               onChange={handleIndicatorPrefsChange}
+            />
+
+            <DrawingMenu
+              tool={activeDrawingTool}
+              color={activeDrawingColor}
+              drawingCount={activeDrawings.length}
+              onToolChange={handleDrawingToolChange}
+              onColorChange={handleDrawingColorChange}
+              onClear={() => handleDrawingsChange([])}
             />
 
             <PaletteMenu

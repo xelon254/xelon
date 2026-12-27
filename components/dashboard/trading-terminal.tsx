@@ -34,6 +34,11 @@ import {
 import { getInstrument, watchlistSymbols } from "@/lib/mock/markets";
 import type { Quote, Quotes } from "@/lib/services/types";
 import type { CandlePaletteId } from "@/lib/trading/chart-palette";
+import type {
+  ChartDrawing,
+  DrawingColorId,
+  DrawingTool,
+} from "@/lib/trading/drawings";
 import type { IndicatorPrefs } from "@/lib/trading/indicators";
 import type { ClosedPosition, TradeSide } from "@/lib/trading/types";
 import { cn, formatMoney, formatPrice, formatSignedPercent } from "@/lib/utils";
@@ -43,6 +48,7 @@ import {
   TimeframeSelector,
   type TimeframeLabel,
 } from "./chart-panel";
+import { DrawingMenu } from "./drawing-menu";
 import { IndicatorMenu } from "./indicator-menu";
 import { OpenPositions } from "./open-positions";
 import { PendingOrders } from "./pending-orders";
@@ -61,6 +67,12 @@ type TradingTerminalProps = {
   onPaletteChange: (id: CandlePaletteId) => void;
   indicatorPrefs: IndicatorPrefs;
   onIndicatorPrefsChange: (next: IndicatorPrefs) => void;
+  drawings: ChartDrawing[];
+  onDrawingsChange: (next: ChartDrawing[]) => void;
+  drawingTool: DrawingTool | null;
+  onDrawingToolChange: (tool: DrawingTool | null) => void;
+  drawingColor: DrawingColorId;
+  onDrawingColorChange: (color: DrawingColorId) => void;
   onSelectSymbol: (symbol: string) => void;
   onExit: () => void;
 };
@@ -206,6 +218,12 @@ export function TradingTerminal({
   onPaletteChange,
   indicatorPrefs,
   onIndicatorPrefsChange,
+  drawings,
+  onDrawingsChange,
+  drawingTool,
+  onDrawingToolChange,
+  drawingColor,
+  onDrawingColorChange,
   onSelectSymbol,
   onExit,
 }: TradingTerminalProps) {
@@ -560,6 +578,14 @@ export function TradingTerminal({
               prefs={indicatorPrefs}
               onChange={onIndicatorPrefsChange}
             />
+            <DrawingMenu
+              tool={drawingTool}
+              color={drawingColor}
+              drawingCount={drawings.length}
+              onToolChange={onDrawingToolChange}
+              onColorChange={onDrawingColorChange}
+              onClear={() => onDrawingsChange([])}
+            />
             <PaletteMenu paletteId={paletteId} onChange={onPaletteChange} />
             <button
               type="button"
@@ -680,6 +706,12 @@ export function TradingTerminal({
           onPaletteChange={onPaletteChange}
           indicatorPrefs={indicatorPrefs}
           onIndicatorPrefsChange={onIndicatorPrefsChange}
+          drawings={drawings}
+          onDrawingsChange={onDrawingsChange}
+          drawingTool={panel === null ? drawingTool : null}
+          onDrawingToolChange={onDrawingToolChange}
+          drawingColor={drawingColor}
+          onDrawingColorChange={onDrawingColorChange}
         />
       </div>
 
