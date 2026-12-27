@@ -15,7 +15,7 @@ export function Toaster() {
         classNames: {
           toast:
             "border border-line bg-panel text-foreground shadow-panel rounded-xl",
-          title: "text-sm font-semibold",
+          title: "text-sm font-bold",
           description: "text-muted-foreground text-xs",
           actionButton: "bg-primary text-primary-foreground",
           closeButton: "border-line bg-panel text-muted-foreground",

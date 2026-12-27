@@ -33,7 +33,7 @@ export function MarketsTable() {
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div className="max-w-xl">
             <p className="eyebrow">Markets</p>
-            <h2 className="mt-3 text-[2rem] font-semibold leading-[1.05] sm:text-[2.5rem]">
+            <h2 className="mt-3 text-[2rem] font-bold leading-[1.05] sm:text-[2.5rem]">
               One account. Every market.
             </h2>
             <p className="mt-4 text-pretty text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
@@ -51,11 +51,11 @@ export function MarketsTable() {
 
         <div className="mt-8 overflow-hidden rounded-xl border border-line bg-panel shadow-panel">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-            <div className="flex items-center gap-2 rounded-full border border-gain/60 bg-gain/10 px-2.5 py-1 text-xs font-semibold text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_16px_hsl(var(--gain)/0.35)]">
+            <div className="flex items-center gap-2 rounded-full border border-gain/60 bg-gain/10 px-2.5 py-1 text-xs font-bold text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_16px_hsl(var(--gain)/0.35)]">
               <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]" />
               Live prices
             </div>
-            <span className="text-[10px] font-semibold text-muted-foreground">
+            <span className="text-[10px] font-bold text-muted-foreground">
               Updates every ~2.4s
             </span>
           </div>
@@ -95,7 +95,7 @@ export function MarketsTable() {
                           />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-[13px] font-semibold leading-tight">
+                          <p className="text-[13px] font-bold leading-tight">
                             {instrument.symbol}
                           </p>
                           <p className="mt-0.5 max-w-[11rem] truncate text-[11px] text-muted-foreground">
@@ -109,7 +109,7 @@ export function MarketsTable() {
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right font-mono text-[13px] font-semibold tabular-nums text-foreground">
+                    <TableCell className="text-right font-mono text-[13px] font-bold tabular-nums text-foreground">
                       {formatPrice(quote.bid, instrument.precision)}
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">
@@ -117,7 +117,7 @@ export function MarketsTable() {
                     </TableCell>
                     <TableCell className="pr-4 text-right">
                       <span
-                        className={`inline-flex items-center gap-0.5 font-mono text-[12px] font-semibold tabular-nums ${
+                        className={`inline-flex items-center gap-0.5 font-mono text-[12px] font-bold tabular-nums ${
                           positive ? "text-gain" : "text-loss"
                         }`}
                       >
@@ -131,7 +131,7 @@ export function MarketsTable() {
                     <TableCell className="hidden pr-4 text-right sm:table-cell">
                       <Link
                         href={`/dashboard?symbol=${instrument.symbol}`}
-                        className="inline-flex items-center rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                        className="inline-flex items-center rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground transition-colors hover:bg-primary/90"
                       >
                         Trade
                       </Link>

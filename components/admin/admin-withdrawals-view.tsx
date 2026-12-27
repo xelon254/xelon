@@ -121,7 +121,7 @@ export function AdminWithdrawalsView({ rows }: { rows: AdminWithdrawalRow[] }) {
       <section className="rounded-xl border border-line bg-panel">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">Pending withdrawals</h2>
+            <h2 className="text-sm font-bold">Pending withdrawals</h2>
             <p className="text-[11px] text-muted-foreground">
               Send the M-Pesa payout, then approve to debit the user&apos;s
               balance.
@@ -206,7 +206,7 @@ export function AdminWithdrawalsView({ rows }: { rows: AdminWithdrawalRow[] }) {
 
       <section className="rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-4 py-3">
-          <h2 className="text-sm font-semibold">Processed withdrawals</h2>
+          <h2 className="text-sm font-bold">Processed withdrawals</h2>
         </div>
         {processed.length === 0 ? (
           <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">
@@ -279,7 +279,7 @@ export function AdminWithdrawalsView({ rows }: { rows: AdminWithdrawalRow[] }) {
           </DialogHeader>
 
           <div className="space-y-3">
-            <p className="text-sm font-semibold">Reason shown to the user</p>
+            <p className="text-sm font-bold">Reason shown to the user</p>
             <div className="space-y-1.5" role="radiogroup" aria-label="Rejection reason">
               {rejectReasons.map((reason) => {
                 const active = rejectReason === reason;

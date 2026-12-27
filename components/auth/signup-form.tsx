@@ -181,12 +181,12 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
         </div>
         <div className="space-y-2.5">
           <p className="eyebrow">One more step</p>
-          <h2 className="text-3xl font-semibold leading-tight">
+          <h2 className="text-3xl font-bold leading-tight">
             Check your inbox
           </h2>
           <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
             If an account can be created for{" "}
-            <span className="font-semibold text-foreground">{sentTo}</span>,
+            <span className="font-bold text-foreground">{sentTo}</span>,
             we&apos;ve sent a confirmation link. Click it to activate your
             account.
           </p>
@@ -194,7 +194,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
             Already registered?{" "}
             <Link
               href="/login"
-              className="font-semibold text-brand hover:underline"
+              className="font-bold text-brand hover:underline"
             >
               Log in instead
             </Link>
@@ -247,7 +247,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
     <div className="space-y-6">
       <div>
         <p className="eyebrow mb-2.5">Get started</p>
-        <h2 className="text-3xl font-semibold leading-tight">
+        <h2 className="text-3xl font-bold leading-tight">
           Open your Xelon Market account
         </h2>
         <p className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground">
@@ -408,7 +408,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
             />
             <Label
               htmlFor="terms"
-              className="text-[13px] font-semibold leading-relaxed text-muted-foreground"
+              className="text-[13px] font-bold leading-relaxed text-muted-foreground"
             >
               I agree to the Xelon Market terms of use and privacy policy, and
               understand this is a simulation with no real funds.
@@ -448,7 +448,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
         Already have an account?{" "}
         <Link
           href="/login"
-          className="font-semibold text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="font-bold text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Log in
         </Link>

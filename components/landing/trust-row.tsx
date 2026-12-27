@@ -37,7 +37,7 @@ export function TrustRow() {
               <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-primary/20 bg-primary/[0.08]">
                 <Icon className="h-4 w-4 text-brand" aria-hidden="true" />
               </div>
-              <p className="mt-4 text-xl font-semibold tracking-tight text-brand sm:text-2xl">
+              <p className="mt-4 text-xl font-bold tracking-tight text-brand sm:text-2xl">
                 {value}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">

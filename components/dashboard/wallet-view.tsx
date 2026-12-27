@@ -121,7 +121,7 @@ export function WalletView() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="eyebrow">Wallet</p>
-          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[28px]">
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-[28px]">
             Funds &amp; transactions
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
@@ -177,7 +177,7 @@ export function WalletView() {
                 )}
               </span>
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold">
+                <p className="text-[13px] font-bold">
                   {kycStatus === "pending"
                     ? "Verification under review"
                     : kycStatus === "rejected"
@@ -224,7 +224,7 @@ export function WalletView() {
             </div>
             <p
               className={cn(
-                "mt-3 font-mono text-[34px] font-semibold leading-none tracking-tight tabular-nums sm:text-[38px]",
+                "mt-3 font-mono text-[34px] font-bold leading-none tracking-tight tabular-nums sm:text-[38px]",
                 flash === "flash-up" && "animate-flash-up",
                 flash === "flash-down" && "animate-flash-down",
               )}
@@ -261,7 +261,7 @@ export function WalletView() {
             <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
               Total deposits
             </p>
-            <p className="mt-2 font-mono text-xl font-semibold tabular-nums text-brand">
+            <p className="mt-2 font-mono text-xl font-bold tabular-nums text-brand">
               {formatMoney(deposited)}
             </p>
             <p className="mt-1 text-[10px] text-muted-foreground">
@@ -273,7 +273,7 @@ export function WalletView() {
             <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
               Total withdrawals
             </p>
-            <p className="mt-2 font-mono text-xl font-semibold tabular-nums">
+            <p className="mt-2 font-mono text-xl font-bold tabular-nums">
               {formatMoney(withdrawn)}
             </p>
             <p className="mt-1 text-[10px] text-muted-foreground">
@@ -288,7 +288,7 @@ export function WalletView() {
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
             <div>
-              <p className="text-sm font-semibold">Funding requests</p>
+              <p className="text-sm font-bold">Funding requests</p>
               <p className="text-[11px] text-muted-foreground">
                 Pending and rejected deposits and withdrawals
               </p>
@@ -328,7 +328,7 @@ export function WalletView() {
                       )}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-semibold">
+                      <p className="text-[13px] font-bold">
                         {isDeposit
                           ? `Till deposit${request.reference ? ` · ${request.reference}` : ""}`
                           : `Withdrawal to ${request.phone ?? "M-Pesa"}`}
@@ -338,7 +338,7 @@ export function WalletView() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="font-mono text-[13px] font-semibold tabular-nums">
+                      <p className="font-mono text-[13px] font-bold tabular-nums">
                         {isDeposit
                           ? formatKes(request.amount)
                           : formatMoney(request.amount)}
@@ -392,7 +392,7 @@ export function WalletView() {
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
           <div>
-            <p className="text-sm font-semibold">Transactions</p>
+            <p className="text-sm font-bold">Transactions</p>
             <p className="text-[11px] text-muted-foreground">
               Deposits and withdrawals on this account
             </p>
@@ -428,7 +428,7 @@ export function WalletView() {
                     <Icon className="h-4 w-4 text-brand" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold capitalize">
+                    <p className="text-[13px] font-bold capitalize">
                       {item.type}
                     </p>
                     <p className="text-[10px] text-muted-foreground">
@@ -445,7 +445,7 @@ export function WalletView() {
                   </div>
                   <span
                     className={cn(
-                      "font-mono text-[13px] font-semibold tabular-nums",
+                      "font-mono text-[13px] font-bold tabular-nums",
                       positive ? "text-gain" : "text-loss",
                     )}
                   >

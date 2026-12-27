@@ -553,7 +553,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 aria-hidden="true"
               />
               <div className="text-[11px] leading-relaxed">
-                <p className="font-semibold text-foreground">
+                <p className="font-bold text-foreground">
                   {account.kycStatus === "pending"
                     ? "Verification under review"
                     : "Verify your identity to trade live"}
@@ -565,7 +565,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 </p>
                 <Link
                   href="/dashboard/verification"
-                  className="mt-1 inline-flex font-semibold text-brand hover:underline"
+                  className="mt-1 inline-flex font-bold text-brand hover:underline"
                 >
                   {account.kycStatus === "pending"
                     ? "View status"
@@ -582,7 +582,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                   <Zap className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <span>
-                  <p className="text-[12px] font-semibold text-brand">
+                  <p className="text-[12px] font-bold text-brand">
                     1-click trading active
                   </p>
                 </span>
@@ -608,12 +608,12 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                   <Zap className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
-                  <p className="text-[12px] font-semibold">
+                  <p className="text-[12px] font-bold">
                     Activate 1-click trading
                   </p>
                 </div>
               </div>
-              <span className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-[10px] font-semibold text-primary-foreground shadow-[0_4px_14px_-4px_rgba(255,207,1,0.7)] transition-transform group-hover:scale-[1.03]">
+              <span className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-[10px] font-bold text-primary-foreground shadow-[0_4px_14px_-4px_rgba(255,207,1,0.7)] transition-transform group-hover:scale-[1.03]">
                 Activate
               </span>
             </button>
@@ -624,13 +624,13 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
               <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 Instrument
               </p>
-              <p className="mt-0.5 text-[13px] font-semibold">{symbol}</p>
+              <p className="mt-0.5 text-[13px] font-bold">{symbol}</p>
             </div>
             <div className="text-right">
               <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 Bid / Ask
               </p>
-              <p className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-foreground">
+              <p className="mt-0.5 font-mono text-[11px] font-bold tabular-nums text-foreground">
                 {formatPrice(quote.bid, instrument.precision)} /{" "}
                 {formatPrice(quote.ask, instrument.precision)}
               </p>
@@ -774,7 +774,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                   className={cn(
                     "rounded-md border px-2 py-1 font-mono text-[10px] transition-colors",
                     lots === preset
-                      ? "border-foreground/40 bg-accent font-semibold text-foreground"
+                      ? "border-foreground/40 bg-accent font-bold text-foreground"
                       : "border-line text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -843,7 +843,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 <dt className="text-muted-foreground">
                   {isStopLimitType(pendingType) ? "Stop / limit" : "Entry"}
                 </dt>
-                <dd className="font-mono font-semibold tabular-nums text-foreground">
+                <dd className="font-mono font-bold tabular-nums text-foreground">
                   {isStopLimitType(pendingType)
                     ? `${trigger || "—"} / ${limit || "—"}`
                     : trigger || "—"}
@@ -852,7 +852,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             ) : null}
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">Est. notional</dt>
-              <dd className="font-mono font-semibold tabular-nums text-foreground">
+              <dd className="font-mono font-bold tabular-nums text-foreground">
                 {formatMoney(exposure)}
               </dd>
             </div>
@@ -860,13 +860,13 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
               <dt className="text-muted-foreground">
                 Est. margin ({formatLeverage(leverage)})
               </dt>
-              <dd className="font-mono font-semibold tabular-nums text-foreground">
+              <dd className="font-mono font-bold tabular-nums text-foreground">
                 {formatMoney(margin)}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">Pip value</dt>
-              <dd className="font-mono font-semibold tabular-nums text-foreground">
+              <dd className="font-mono font-bold tabular-nums text-foreground">
                 {formatMoney(validLots ? pipValue * lotsValue : pipValue)}
               </dd>
             </div>
@@ -921,13 +921,13 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             <dl className="space-y-2 rounded-lg border border-line bg-panel-soft p-3 text-[12px]">
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">Symbol</dt>
-                <dd className="font-mono font-semibold">{symbol}</dd>
+                <dd className="font-mono font-bold">{symbol}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">Type</dt>
                 <dd
                   className={cn(
-                    "font-semibold",
+                    "font-bold",
                     side === "buy" ? "text-gain" : "text-loss",
                   )}
                 >
@@ -995,7 +995,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">P/L on +20 pips</dt>
-                <dd className="font-mono font-semibold text-profit">
+                <dd className="font-mono font-bold text-profit">
                   {formatMoney(potential)}
                 </dd>
               </div>

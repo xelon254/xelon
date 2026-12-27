@@ -85,7 +85,7 @@ export function MarketsView() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Markets</p>
-          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[28px]">
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-[28px]">
             All markets
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
@@ -95,7 +95,7 @@ export function MarketsView() {
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold leading-5",
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold leading-5",
               mode === "live"
                 ? "border-gain/60 bg-gain/10 text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_18px_hsl(var(--gain)/0.4)]"
                 : "border-line bg-panel text-muted-foreground",
@@ -142,7 +142,7 @@ export function MarketsView() {
                 onClick={() => setFilter(item)}
                 aria-pressed={filter === item}
                 className={cn(
-                  "rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors",
+                  "rounded-md px-3 py-1.5 text-[11px] font-bold transition-colors",
                   filter === item
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -210,7 +210,7 @@ export function MarketsView() {
                           />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-[13px] font-semibold leading-tight">
+                          <p className="text-[13px] font-bold leading-tight">
                             {instrument.symbol}
                           </p>
                           <p className="mt-0.5 max-w-[11rem] truncate text-[11px] text-muted-foreground">
@@ -222,7 +222,7 @@ export function MarketsView() {
                         </Badge>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right font-mono text-[13px] font-semibold tabular-nums text-foreground">
+                    <TableCell className="text-right font-mono text-[13px] font-bold tabular-nums text-foreground">
                       {formatPrice(quote.bid, instrument.precision)}
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">
@@ -231,7 +231,7 @@ export function MarketsView() {
                     <TableCell className="text-right">
                       <span
                         className={cn(
-                          "inline-flex items-center gap-0.5 font-mono text-[12px] font-semibold tabular-nums",
+                          "inline-flex items-center gap-0.5 font-mono text-[12px] font-bold tabular-nums",
                           positive ? "text-gain" : "text-loss",
                         )}
                       >
@@ -242,7 +242,7 @@ export function MarketsView() {
                     <TableCell className="pr-4 text-right">
                       <Link
                         href={`/dashboard?symbol=${instrument.symbol}`}
-                        className="inline-flex items-center rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                        className="inline-flex items-center rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground transition-colors hover:bg-primary/90"
                       >
                         Trade
                       </Link>
@@ -260,7 +260,7 @@ export function MarketsView() {
           <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
             <div className="flex items-center gap-2">
               <Newspaper className="h-4 w-4 text-brand" aria-hidden="true" />
-              <p className="text-sm font-semibold">Market news</p>
+              <p className="text-sm font-bold">Market news</p>
             </div>
             <Badge variant="outline" className="text-[9px]">
               {news.live ? "Live" : "Headlines"}
@@ -274,12 +274,12 @@ export function MarketsView() {
                     href={item.link}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[13px] font-semibold transition-colors hover:text-brand"
+                    className="text-[13px] font-bold transition-colors hover:text-brand"
                   >
                     {item.title}
                   </a>
                 ) : (
-                  <p className="text-[13px] font-semibold">{item.title}</p>
+                  <p className="text-[13px] font-bold">{item.title}</p>
                 )}
                 <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {item.published}
@@ -293,7 +293,7 @@ export function MarketsView() {
           <div className="flex items-center justify-between border-b border-line/70 px-5 py-4">
             <div className="flex items-center gap-2">
               <CalendarClock className="h-4 w-4 text-brand" aria-hidden="true" />
-              <p className="text-sm font-semibold">This week</p>
+              <p className="text-sm font-bold">This week</p>
             </div>
             <Badge variant="outline" className="text-[9px]">
               {calendar.live ? "Live" : "Schedule"}
@@ -320,14 +320,14 @@ export function MarketsView() {
                   </p>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-semibold">{event.title}</p>
+                  <p className="truncate text-[12px] font-bold">{event.title}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {event.country} · f/c {event.forecast} · prev {event.previous}
                   </p>
                 </div>
                 <span
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-[9px] font-semibold",
+                    "rounded-full border px-2 py-0.5 text-[9px] font-bold",
                     impactTone[event.impact],
                   )}
                 >

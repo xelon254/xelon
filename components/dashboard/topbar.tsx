@@ -133,7 +133,7 @@ export function Topbar({
         >
           <Bell />
           {unread > 0 ? (
-            <span className="absolute right-1.5 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[9px] font-semibold leading-none text-primary-foreground ring-2 ring-background">
+            <span className="absolute right-1.5 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[9px] font-bold leading-none text-primary-foreground ring-2 ring-background">
               {unread}
             </span>
           ) : null}
@@ -151,7 +151,7 @@ export function Topbar({
               className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-foreground/[0.03] py-1 pl-1 pr-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:pr-2.5"
               aria-label="Account menu"
             >
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-primary/15 text-[11px] font-semibold uppercase text-brand">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-primary/15 text-[11px] font-bold uppercase text-brand">
                 {initial}
               </span>
               <ChevronDown
@@ -162,10 +162,10 @@ export function Topbar({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
             <DropdownMenuLabel className="space-y-0.5">
-              <p className="truncate text-[13px] font-semibold text-foreground">
+              <p className="truncate text-[13px] font-bold text-foreground">
                 {email}
               </p>
-              <p className="text-[10px] font-semibold text-muted-foreground">
+              <p className="text-[10px] font-bold text-muted-foreground">
                 Standard account
               </p>
             </DropdownMenuLabel>

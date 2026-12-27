@@ -17,7 +17,7 @@
     --secondary: 0 0% 95%;
     --secondary-foreground: 0 0% 4%;
     --muted: 0 0% 96%;
-    --muted-foreground: 0 0% 26%;
+    --muted-foreground: 0 0% 20%;
     --accent: 0 0% 94%;
     --accent-foreground: 0 0% 4%;
     --destructive: 0 71% 53%;
@@ -86,7 +86,7 @@
     --secondary: 223 45% 16%;
     --secondary-foreground: 220 33% 97%;
     --muted: 222 44% 14%;
-    --muted-foreground: 218 22% 78%;
+    --muted-foreground: 218 24% 86%;
     --accent: 222 38% 16%;
     --accent-foreground: 220 33% 97%;
     --destructive: 0 100% 66%;
@@ -187,7 +187,7 @@
   }
 
   .eyebrow {
-    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground;
+    @apply text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground;
   }
 
   .hairline {

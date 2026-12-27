@@ -46,12 +46,12 @@ function PendingOrderRow({
           {side}
         </Badge>
         <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold">
+          <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold">
             {order.symbol}
-            <span className="font-mono text-[10px] font-semibold text-muted-foreground">
+            <span className="font-mono text-[10px] font-bold text-muted-foreground">
               {order.lots.toFixed(2)} lots
             </span>
-            <span className="rounded border border-line bg-panel-soft px-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="rounded border border-line bg-panel-soft px-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
               {label}
             </span>
           </p>

@@ -66,7 +66,7 @@ function StatCard({
         </p>
         <Icon className="h-4 w-4 text-brand" aria-hidden="true" />
       </div>
-      <p className="mt-3 font-mono text-xl font-semibold tabular-nums">
+      <p className="mt-3 font-mono text-xl font-bold tabular-nums">
         {value}
       </p>
       <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>
@@ -141,7 +141,7 @@ export default async function AdminOverviewPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">
+        <h1 className="text-xl font-bold tracking-tight">
           Admin overview
         </h1>
         <p className="mt-1 text-[12px] text-muted-foreground">
@@ -191,14 +191,14 @@ export default async function AdminOverviewPage() {
       <section className="rounded-xl border border-line bg-panel">
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">Recent pending deposits</h2>
+            <h2 className="text-sm font-bold">Recent pending deposits</h2>
             <p className="text-[11px] text-muted-foreground">
               Match the code against the till statement before approving.
             </p>
           </div>
           <Link
             href="/admin/deposits"
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand transition-colors hover:text-brand/80"
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-brand transition-colors hover:text-brand/80"
           >
             Open deposits
             <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -216,7 +216,7 @@ export default async function AdminOverviewPage() {
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-[12.5px] font-semibold">
+                  <p className="truncate text-[12.5px] font-bold">
                     {emailById.get(row.user_id) ?? "Unknown user"}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
@@ -235,10 +235,10 @@ export default async function AdminOverviewPage() {
 
       <section className="rounded-xl border border-line bg-panel">
         <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 className="text-sm font-semibold">Newest users</h2>
+          <h2 className="text-sm font-bold">Newest users</h2>
           <Link
             href="/admin/users"
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand transition-colors hover:text-brand/80"
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-brand transition-colors hover:text-brand/80"
           >
             Manage users
             <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -256,7 +256,7 @@ export default async function AdminOverviewPage() {
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-[12.5px] font-semibold">
+                  <p className="truncate text-[12.5px] font-bold">
                     {row.email ?? "Unknown user"}
                   </p>
                   <p className="text-[11px] text-muted-foreground">

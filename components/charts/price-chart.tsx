@@ -19,7 +19,7 @@ import {
 import type { Candle } from "@/lib/mock/ohlc";
 import type { CandlePalette } from "@/lib/trading/chart-palette";
 import type { TradeSide } from "@/lib/trading/types";
-import { formatPrice } from "@/lib/utils";
+import { cn, formatPrice } from "@/lib/utils";
 
 export type ChartLineMeta =
   | { kind: "position"; id: string; field: "stopLoss" | "takeProfit" }
@@ -66,6 +66,10 @@ type PriceChartProps = {
   onLineChange?: (meta: ChartLineMeta, price: number) => boolean | void;
   /** Fired when the user picks Remove from a line's press menu. */
   onLineDelete?: (meta: ChartLineMeta) => void;
+  /** Freeze chart pan/zoom (drawer open) while keeping line dragging active. */
+  locked?: boolean;
+  /** Fill the parent height without the card's minimum height. */
+  fill?: boolean;
 };
 
 type OverlayEntry = {
@@ -95,8 +99,8 @@ type MenuState = {
 
 const HIT_RADIUS_PX = 7;
 const CLICK_SLOP_PX = 4;
-// MT5 "Green on Black" defaults: Bid = LightSlateGray, Ask = Red.
-const BID_LINE_COLOR = "#778899";
+// Bid line green, Ask line red.
+const BID_LINE_COLOR = "#00FF00";
 const ASK_LINE_COLOR = "#FF0000";
 // MT5 stop levels (SL/TP previews): Red / Lime.
 const STOP_LINE_COLOR = "#FF0000";
@@ -149,6 +153,8 @@ export function PriceChart({
   lines = [],
   onLineChange,
   onLineDelete,
+  locked = false,
+  fill = false,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -479,6 +485,17 @@ export function PriceChart({
   const askPrice = ask ?? livePrice;
 
   useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) {
+      return;
+    }
+    chart.applyOptions({
+      handleScroll: !locked,
+      handleScale: !locked,
+    });
+  }, [locked, chartVersion]);
+
+  useEffect(() => {
     const series = seriesRef.current;
     if (
       !series ||
@@ -646,7 +663,10 @@ export function PriceChart({
   return (
     <div
       ref={containerRef}
-      className="relative h-full min-h-[280px] w-full"
+      className={cn(
+        "relative h-full w-full",
+        fill ? "min-h-0" : "min-h-[280px]",
+      )}
       role="group"
       aria-label="Candlestick price chart"
     >

@@ -80,7 +80,7 @@ function DockButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold transition-colors",
+        "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-bold transition-colors",
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -151,7 +151,7 @@ function TerminalHistoryPanel({
             >
               <span
                 className={cn(
-                  "inline-flex w-11 items-center justify-center rounded border px-1 py-0.5 text-[9px] font-semibold uppercase",
+                  "inline-flex w-11 items-center justify-center rounded border px-1 py-0.5 text-[9px] font-bold uppercase",
                   position.side === "buy"
                     ? "border-gain/25 bg-gain/10 text-gain"
                     : "border-loss/25 bg-loss/10 text-loss",
@@ -160,9 +160,9 @@ function TerminalHistoryPanel({
                 {position.side}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[12px] font-semibold">
+                <p className="text-[12px] font-bold">
                   {position.symbol}{" "}
-                  <span className="font-mono text-[10px] font-semibold text-muted-foreground">
+                  <span className="font-mono text-[10px] font-bold text-muted-foreground">
                     {position.lots.toFixed(2)} lots
                   </span>
                 </p>
@@ -177,7 +177,7 @@ function TerminalHistoryPanel({
               </div>
               <span
                 className={cn(
-                  "inline-flex items-center gap-0.5 font-mono text-[12px] font-semibold tabular-nums",
+                  "inline-flex items-center gap-0.5 font-mono text-[12px] font-bold tabular-nums",
                   positive ? "text-profit" : "text-loss",
                 )}
               >
@@ -396,10 +396,10 @@ export function TradingTerminal({
                   size={18}
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5 text-[12px] font-semibold">
+                  <span className="flex items-center gap-1.5 text-[12px] font-bold">
                     {itemSymbol}
                     {selected ? (
-                      <span className="text-[9px] font-semibold uppercase tracking-wide text-foreground">
+                      <span className="text-[9px] font-bold uppercase tracking-wide text-foreground">
                         Selected
                       </span>
                     ) : null}
@@ -409,12 +409,12 @@ export function TradingTerminal({
                   </span>
                 </span>
                 <span className="text-right">
-                  <span className="block font-mono text-[12px] font-semibold tabular-nums text-foreground">
+                  <span className="block font-mono text-[12px] font-bold tabular-nums text-foreground">
                     {formatPrice(itemQuote.bid, item.precision)}
                   </span>
                   <span
                     className={cn(
-                      "font-mono text-[10px] font-semibold tabular-nums",
+                      "font-mono text-[10px] font-bold tabular-nums",
                       itemPositive ? "text-gain" : "text-loss",
                     )}
                   >
@@ -430,16 +430,16 @@ export function TradingTerminal({
   );
 
   const sideButtonBase =
-    "flex h-12 w-full min-w-0 items-center justify-between gap-2 rounded-[2px] border px-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:gap-3 sm:px-4";
+    "flex h-12 w-full min-w-0 items-center justify-between gap-1.5 rounded-[2px] border px-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:gap-3 sm:px-4";
 
   return (
     <div
       role="dialog"
       aria-modal
       aria-label={`${symbol} trading terminal`}
-      className="fixed inset-0 z-40 flex h-dvh flex-col overflow-hidden bg-background text-foreground"
+      className="fixed inset-0 z-40 flex h-dvh flex-col overflow-hidden overscroll-none bg-background text-foreground"
     >
-      <header className="border-b border-line bg-panel/70 px-3 py-2 sm:px-4">
+      <header className="shrink-0 border-b border-line bg-panel/70 px-3 py-2 sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -453,7 +453,7 @@ export function TradingTerminal({
               size={20}
             />
             <span className="flex items-center gap-3">
-              <span className="flex items-center gap-1 text-[13px] font-semibold">
+              <span className="flex items-center gap-1 text-[13px] font-bold">
                 {symbol}
                 <ChevronDown
                   className="h-3.5 w-3.5 text-muted-foreground"
@@ -467,12 +467,12 @@ export function TradingTerminal({
           </button>
 
           <div className="hidden items-baseline gap-2 md:flex">
-            <span className="font-mono text-[18px] font-semibold tabular-nums text-foreground">
+            <span className="font-mono text-[18px] font-bold tabular-nums text-foreground">
               {formatPrice(quote.bid, instrument.precision)}
             </span>
             <span
               className={cn(
-                "inline-flex items-center gap-0.5 font-mono text-[11px] font-semibold tabular-nums",
+                "inline-flex items-center gap-0.5 font-mono text-[11px] font-bold tabular-nums",
                 positive ? "text-gain" : "text-loss",
               )}
             >
@@ -485,13 +485,13 @@ export function TradingTerminal({
             <span className="h-3 w-px bg-line" />
             <span>
               Balance{" "}
-              <span className="font-mono font-semibold tabular-nums text-foreground">
+              <span className="font-mono font-bold tabular-nums text-foreground">
                 {formatMoney(balance)}
               </span>
             </span>
             <span
               className={cn(
-                "rounded border px-1 py-px text-[9px] font-semibold uppercase tracking-wide",
+                "rounded border px-1 py-px text-[9px] font-bold uppercase tracking-wide",
                 mode === "live"
                   ? "border-gain/60 bg-gain/10 text-gain shadow-[0_0_12px_hsl(var(--gain)/0.4)]"
                   : "border-line text-muted-foreground",
@@ -537,7 +537,7 @@ export function TradingTerminal({
                   : "Enable one-click trading"
               }
               className={cn(
-                "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                 oneClick
                   ? "border-primary/45 bg-primary/10 text-brand"
                   : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",
@@ -556,7 +556,7 @@ export function TradingTerminal({
               onClick={onExit}
               aria-label="Exit zoom"
               title="Exit zoom (Esc)"
-              className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-[10px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-[10px] font-bold text-muted-foreground transition-colors hover:text-foreground"
             >
               <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Exit zoom</span>
@@ -565,7 +565,7 @@ export function TradingTerminal({
         </div>
 
         <div className="mt-2">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => handleSidePress("sell")}
@@ -576,17 +576,17 @@ export function TradingTerminal({
                 "border-[color:var(--trade-sell)] bg-[color:var(--trade-sell)] text-[color:var(--trade-sell-foreground)] hover:bg-[color:var(--trade-sell-hover)]",
               )}
             >
-              <span className="text-[11px] font-extrabold uppercase leading-none tracking-[0.12em] sm:text-[13px] sm:tracking-[0.14em]">
+              <span className="text-[9px] font-extrabold uppercase leading-none tracking-[0.1em] sm:text-[13px] sm:tracking-[0.14em]">
                 Sell
               </span>
-              <span className="whitespace-nowrap font-mono text-[15px] font-bold leading-none tabular-nums sm:text-[17px]">
+              <span className="whitespace-nowrap font-mono text-[11px] font-bold leading-none tabular-nums sm:text-[17px]">
                 {formatPrice(quote.bid, instrument.precision)}
               </span>
             </button>
 
             <div className="flex h-12 items-center overflow-hidden rounded-[2px] border border-line bg-panel-soft">
-              <span className="flex h-full flex-col justify-center pl-3.5 pr-1">
-                <span className="text-[8px] font-semibold uppercase leading-none tracking-[0.14em] text-muted-foreground">
+              <span className="flex h-full flex-col justify-center pl-2 pr-1 sm:pl-3.5">
+                <span className="text-[7px] font-bold uppercase leading-none tracking-[0.14em] text-muted-foreground sm:text-[8px]">
                   Lots
                 </span>
                 <input
@@ -596,10 +596,10 @@ export function TradingTerminal({
                   value={lots}
                   onChange={(event) => setLots(event.target.value)}
                   aria-label="Lot size"
-                  className="mt-1 w-[72px] bg-transparent text-center font-mono text-[15px] font-semibold tabular-nums text-foreground outline-none"
+                  className="mt-1 w-[52px] bg-transparent text-center font-mono text-[13px] font-bold tabular-nums text-foreground outline-none sm:w-[72px] sm:text-[15px]"
                 />
               </span>
-              <span className="flex h-full w-9 flex-col border-l border-line">
+              <span className="flex h-full w-8 flex-col border-l border-line sm:w-9">
                 <button
                   type="button"
                   onClick={() => stepLots(0.01)}
@@ -629,10 +629,10 @@ export function TradingTerminal({
                 "border-[color:var(--trade-buy)] bg-[color:var(--trade-buy)] text-[color:var(--trade-buy-foreground)] hover:bg-[color:var(--trade-buy-hover)]",
               )}
             >
-              <span className="text-[11px] font-extrabold uppercase leading-none tracking-[0.12em] sm:text-[13px] sm:tracking-[0.14em]">
+              <span className="text-[9px] font-extrabold uppercase leading-none tracking-[0.1em] sm:text-[13px] sm:tracking-[0.14em]">
                 Buy
               </span>
-              <span className="whitespace-nowrap font-mono text-[15px] font-bold leading-none tabular-nums sm:text-[17px]">
+              <span className="whitespace-nowrap font-mono text-[11px] font-bold leading-none tabular-nums sm:text-[17px]">
                 {formatPrice(quote.ask, instrument.precision)}
               </span>
             </button>
@@ -651,16 +651,17 @@ export function TradingTerminal({
                 {kycStatus === "pending"
                   ? "Verification pending"
                   : "Verify to trade live"}
-                <span className="font-semibold text-brand">View</span>
+                <span className="font-bold text-brand">View</span>
               </Link>
             </div>
           ) : null}
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 px-2 py-1.5 sm:px-3">
+      <div className="min-h-0 flex-1 overflow-hidden px-2 py-1.5 sm:px-3">
         <ChartPanel
           variant="terminal"
+          locked={panel !== null}
           symbol={symbol}
           quote={quote}
           timeframeLabel={timeframeLabel}
@@ -670,9 +671,9 @@ export function TradingTerminal({
         />
       </div>
 
-      <footer className="border-t border-line bg-panel/80">
+      <footer className="shrink-0 border-t border-line bg-panel/80">
         {panel ? (
-          <div className="h-[38vh] max-h-[26rem] overflow-y-auto border-b border-line bg-background/40 p-3 sm:p-4">
+          <div className="h-[38vh] max-h-[26rem] min-h-0 touch-pan-y overflow-y-auto overscroll-contain border-b border-line bg-background/40 p-3 sm:p-4">
             {panel === "markets" ? marketList : null}
             {panel === "trades" ? (
               <div className="grid gap-3 lg:grid-cols-2">
@@ -685,7 +686,7 @@ export function TradingTerminal({
             ) : null}
           </div>
         ) : null}
-        <div className="grid grid-cols-3 gap-2 px-2 py-2 sm:px-3">
+        <div className="grid shrink-0 grid-cols-3 gap-2 px-2 py-2 sm:px-3">
           <DockButton
             active={panel === "markets"}
             onClick={() => togglePanel("markets")}
@@ -742,13 +743,13 @@ export function TradingTerminal({
               <dl className="space-y-2 rounded-lg border border-line bg-panel-soft p-3 text-[12px]">
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted-foreground">Symbol</dt>
-                  <dd className="font-mono font-semibold">{symbol}</dd>
+                  <dd className="font-mono font-bold">{symbol}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted-foreground">Type</dt>
                   <dd
                     className={cn(
-                      "font-semibold",
+                      "font-bold",
                       confirmSide === "buy" ? "text-gain" : "text-loss",
                     )}
                   >

@@ -25,14 +25,14 @@ function TickerChip({ item, hidden }: { item: TickerItem; hidden: boolean }) {
       aria-hidden={hidden}
       className="inline-flex items-center gap-3 rounded-full border border-line/80 bg-panel/80 py-1.5 pl-3.5 pr-2.5"
     >
-      <span className="text-[11px] font-semibold tracking-wide text-foreground">
+      <span className="text-[11px] font-bold tracking-wide text-foreground">
         {item.symbol}
       </span>
-      <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+      <span className="font-mono text-xs font-bold tabular-nums text-foreground">
         {item.price}
       </span>
       <span
-        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
           positive ? "bg-gain/10 text-gain" : "bg-loss/10 text-loss"
         }`}
       >
@@ -70,7 +70,7 @@ export function TickerStrip() {
         <div className="flex items-center gap-4">
           <div
             className={cn(
-              "hidden shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] lg:flex",
+              "hidden shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] lg:flex",
               mode === "live"
                 ? "border-gain/60 bg-gain/10 text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_16px_hsl(var(--gain)/0.4)]"
                 : "border-line text-muted-foreground",
@@ -108,7 +108,7 @@ export function TickerStrip() {
 
           <Link
             href="/signup"
-            className="hidden shrink-0 items-center gap-1 text-xs font-semibold text-brand transition-colors hover:text-brand/80 sm:inline-flex"
+            className="hidden shrink-0 items-center gap-1 text-xs font-bold text-brand transition-colors hover:text-brand/80 sm:inline-flex"
           >
             Open account
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

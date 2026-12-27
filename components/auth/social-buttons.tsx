@@ -54,7 +54,7 @@ export function SocialButtons() {
           <GoogleIcon />
           Google
         </span>
-        <span className="text-[10px] font-semibold text-muted-foreground">
+        <span className="text-[10px] font-bold text-muted-foreground">
           Coming soon
         </span>
       </Button>
@@ -68,7 +68,7 @@ export function SocialButtons() {
           <AppleIcon />
           Apple
         </span>
-        <span className="text-[10px] font-semibold text-muted-foreground">
+        <span className="text-[10px] font-bold text-muted-foreground">
           Coming soon
         </span>
       </Button>

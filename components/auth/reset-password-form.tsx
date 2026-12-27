@@ -136,7 +136,7 @@ export function ResetPasswordForm() {
         </div>
         <div className="space-y-2.5">
           <p className="eyebrow">Link problem</p>
-          <h2 className="text-3xl font-semibold leading-tight">
+          <h2 className="text-3xl font-bold leading-tight">
             Reset link invalid or expired
           </h2>
           <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
@@ -166,7 +166,7 @@ export function ResetPasswordForm() {
     <div className="space-y-6">
       <div>
         <p className="eyebrow mb-2.5">Almost there</p>
-        <h2 className="text-3xl font-semibold leading-tight">
+        <h2 className="text-3xl font-bold leading-tight">
           Choose a new password
         </h2>
         <p className="mt-2 text-pretty text-sm leading-relaxed text-muted-foreground">

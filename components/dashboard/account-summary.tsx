@@ -47,7 +47,7 @@ function Metric({
         </span>
       </Tooltip>
       <p
-        className={`font-mono text-xl font-semibold tabular-nums text-foreground ${valueClassName ?? ""}`}
+        className={`font-mono text-xl font-bold tabular-nums text-foreground ${valueClassName ?? ""}`}
       >
         {value}
       </p>
@@ -150,7 +150,7 @@ export function AccountSummary() {
               type="button"
               onClick={() => setDepositOpen(true)}
               className={cn(
-                "mt-3 block rounded-md font-mono text-[30px] font-semibold leading-none tracking-tight tabular-nums transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[32px]",
+                "mt-3 block rounded-md font-mono text-[30px] font-bold leading-none tracking-tight tabular-nums transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[32px]",
                 flash === "flash-up" && "animate-flash-up",
                 flash === "flash-down" && "animate-flash-down",
               )}
@@ -164,7 +164,7 @@ export function AccountSummary() {
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
               <span
                 className={cn(
-                  "inline-flex items-center gap-0.5 font-semibold",
+                  "inline-flex items-center gap-0.5 font-bold",
                   positive ? "text-profit" : "text-loss",
                 )}
               >

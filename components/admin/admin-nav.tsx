@@ -68,7 +68,7 @@ export function AdminNav({ email }: { email: string }) {
                 className={cn(
                   "flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[12.5px] transition-colors",
                   active
-                    ? "bg-primary/[0.09] font-semibold text-foreground ring-1 ring-inset ring-primary/20"
+                    ? "bg-primary/[0.09] font-bold text-foreground ring-1 ring-inset ring-primary/20"
                     : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground",
                 )}
               >

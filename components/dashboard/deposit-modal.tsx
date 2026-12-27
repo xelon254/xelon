@@ -502,7 +502,7 @@ export function DepositModal({
                 aria-pressed={active}
                 disabled={busy}
                 className={cn(
-                  "inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-[12px] font-semibold transition-colors",
+                  "inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-[12px] font-bold transition-colors",
                   active
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -556,7 +556,7 @@ export function DepositModal({
                       : undefined
                   }
                   className={cn(
-                    "inline-flex h-10 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-semibold transition-colors",
+                    "inline-flex h-10 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-bold transition-colors",
                     active
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
@@ -567,7 +567,7 @@ export function DepositModal({
                   <span className="flex flex-col items-start leading-tight">
                     {item.label}
                     {item.soon ? (
-                      <span className="text-[9px] font-semibold opacity-80">
+                      <span className="text-[9px] font-bold opacity-80">
                         Coming soon
                       </span>
                     ) : null}
@@ -580,7 +580,7 @@ export function DepositModal({
 
         {kycBlocked ? (
           <div className="mt-4 space-y-3 rounded-lg border border-amber-400/25 bg-amber-400/[0.06] p-4 text-[13px]">
-            <div className="flex items-center gap-2 font-semibold text-amber-200">
+            <div className="flex items-center gap-2 font-bold text-amber-200">
               {kycStatus === "pending" ? (
                 <Clock3 className="h-4 w-4" aria-hidden="true" />
               ) : (
@@ -615,7 +615,7 @@ export function DepositModal({
             className="mt-4 space-y-3 rounded-lg border border-gain/30 bg-gain/[0.06] p-4 text-[13px]"
             role="status"
           >
-            <div className="flex items-center gap-2 font-semibold text-gain">
+            <div className="flex items-center gap-2 font-bold text-gain">
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               Payment submitted!
             </div>
@@ -637,7 +637,7 @@ export function DepositModal({
             className="mt-4 space-y-3 rounded-lg border border-primary/30 bg-primary/[0.06] p-4 text-[13px]"
             role="status"
           >
-            <div className="flex items-center gap-2 font-semibold text-brand">
+            <div className="flex items-center gap-2 font-bold text-brand">
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               Withdrawal requested
             </div>
@@ -658,13 +658,13 @@ export function DepositModal({
             <div className="space-y-2 rounded-lg border border-line bg-panel-soft p-3 text-[12px]">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Till number</span>
-                <span className="font-mono font-semibold">
+                <span className="font-mono font-bold">
                   {TILL_NUMBER || "Not configured"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Account name</span>
-                <span className="font-semibold">{TILL_ACCOUNT_NAME}</span>
+                <span className="font-bold">{TILL_ACCOUNT_NAME}</span>
               </div>
               <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
                 <li>
@@ -811,7 +811,7 @@ export function DepositModal({
 
           {manualDeposit || liveWithdraw ? null : (
           <div className="space-y-2">
-            <p className="text-sm font-semibold">Method</p>
+            <p className="text-sm font-bold">Method</p>
             <div
               className="space-y-1.5"
               role="radiogroup"
@@ -844,7 +844,7 @@ export function DepositModal({
                       )}
                       aria-hidden="true"
                     />
-                    <span className="flex-1 font-semibold">{item.label}</span>
+                    <span className="flex-1 font-bold">{item.label}</span>
                     <span className="text-[10px] text-muted-foreground">
                       {item.hint}
                     </span>
@@ -870,7 +870,7 @@ export function DepositModal({
                 aria-hidden="true"
               />
               <div>
-                <p className="font-semibold">Waiting for M-Pesa confirmation…</p>
+                <p className="font-bold">Waiting for M-Pesa confirmation…</p>
                 <p className="text-muted-foreground">
                   Approve the prompt on your phone. This window closes
                   automatically after 60 seconds.

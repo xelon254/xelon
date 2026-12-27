@@ -280,6 +280,8 @@ type ChartPanelProps = {
   onToggleZoom?: () => void;
   /** "terminal" strips the card chrome for the full-screen trading view. */
   variant?: "card" | "terminal";
+  /** Disable chart pan/zoom while a terminal drawer is open. */
+  locked?: boolean;
   timeframeLabel?: TimeframeLabel;
   onTimeframeChange?: (label: TimeframeLabel) => void;
   paletteId?: CandlePaletteId;
@@ -315,6 +317,7 @@ export function ChartPanel({
   zoomed = false,
   onToggleZoom,
   variant = "card",
+  locked = false,
   timeframeLabel,
   onTimeframeChange,
   paletteId,
@@ -672,6 +675,8 @@ export function ChartPanel({
       lines={lines}
       onLineChange={handleLineChange}
       onLineDelete={handleLineDelete}
+      locked={locked}
+      fill={variant === "terminal"}
     />
   );
 
@@ -702,8 +707,8 @@ export function ChartPanel({
   if (variant === "terminal") {
     return (
       <>
-        <div className="flex h-full min-h-0 flex-col">
-          <div className="min-h-[240px] flex-1">{chart}</div>
+        <div className="flex h-full min-h-0 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1">{chart}</div>
         </div>
         {deleteDialog}
       </>
@@ -733,12 +738,12 @@ export function ChartPanel({
             </p>
 
             <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="font-mono text-[26px] font-semibold leading-none tabular-nums text-foreground">
+              <span className="font-mono text-[26px] font-bold leading-none tabular-nums text-foreground">
                 {formatPrice(quote.bid, instrument.precision)}
               </span>
               <span
                 className={cn(
-                  "inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums",
+                  "inline-flex items-center gap-0.5 font-mono text-xs font-bold tabular-nums",
                   positive ? "text-gain" : "text-loss",
                 )}
               >
@@ -767,7 +772,7 @@ export function ChartPanel({
                 aria-pressed={zoomed}
                 title={zoomed ? "Exit zoom (Esc)" : "Zoom trading zone"}
                 className={cn(
-                  "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition-colors",
+                  "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-bold transition-colors",
                   zoomed
                     ? "border-primary/40 bg-primary/10 text-brand hover:bg-primary/15"
                     : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",

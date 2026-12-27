@@ -11,7 +11,7 @@ export default function PrivacyPage() {
     <article className="space-y-8">
       <header className="space-y-3">
         <p className="eyebrow">Legal</p>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
           Privacy policy
         </h1>
         <p className="text-sm text-muted-foreground">
@@ -21,7 +21,7 @@ export default function PrivacyPage() {
 
       <div className="space-y-6 text-sm leading-relaxed text-muted-foreground">
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             What we store
           </h2>
           <p>
@@ -35,7 +35,7 @@ export default function PrivacyPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             Practice accounts
           </h2>
           <p>
@@ -46,7 +46,7 @@ export default function PrivacyPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             How we use data
           </h2>
           <p>
@@ -58,7 +58,7 @@ export default function PrivacyPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             Third-party services
           </h2>
           <p>
@@ -70,7 +70,7 @@ export default function PrivacyPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             Your choices
           </h2>
           <p>
@@ -78,14 +78,14 @@ export default function PrivacyPage() {
             deletion of your account by emailing{" "}
             <a
               href="mailto:support.xelonmarkets@xelonmarkets.tech"
-              className="font-semibold text-brand hover:text-brand/80"
+              className="font-bold text-brand hover:text-brand/80"
             >
               support.xelonmarkets@xelonmarkets.tech
             </a>{" "}
             or using the{" "}
             <Link
               href="/legal/contact"
-              className="font-semibold text-brand hover:text-brand/80"
+              className="font-bold text-brand hover:text-brand/80"
             >
               contact form
             </Link>

@@ -47,7 +47,7 @@ export function HistoryView() {
     <div className="space-y-5">
       <div>
         <p className="eyebrow">History</p>
-        <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[28px]">
+        <h1 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-[28px]">
           Closed trades
         </h1>
       </div>
@@ -57,7 +57,7 @@ export function HistoryView() {
           <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
             Closed trades
           </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums">
+          <p className="mt-1.5 font-mono text-xl font-bold tabular-nums">
             {closedPositions.length}
           </p>
         </Card>
@@ -67,7 +67,7 @@ export function HistoryView() {
           </p>
           <p
             className={cn(
-              "mt-1.5 font-mono text-xl font-semibold tabular-nums",
+              "mt-1.5 font-mono text-xl font-bold tabular-nums",
               totalPnl >= 0 ? "text-profit" : "text-loss",
             )}
           >
@@ -78,7 +78,7 @@ export function HistoryView() {
           <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
             Win rate
           </p>
-          <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums">
+          <p className="mt-1.5 font-mono text-xl font-bold tabular-nums">
             {winRate.toFixed(0)}%
           </p>
         </Card>
@@ -86,7 +86,7 @@ export function HistoryView() {
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-5 py-4">
-          <p className="text-sm font-semibold">Trade log</p>
+          <p className="text-sm font-bold">Trade log</p>
           <div
             className="flex items-center gap-1 rounded-lg border border-line bg-panel-soft p-0.5"
             role="group"
@@ -119,7 +119,7 @@ export function HistoryView() {
             action={
               <Link
                 href="/dashboard"
-                className="inline-flex h-8 items-center rounded-md border border-line px-3 text-xs font-semibold text-foreground transition-colors hover:bg-accent/60"
+                className="inline-flex h-8 items-center rounded-md border border-line px-3 text-xs font-bold text-foreground transition-colors hover:bg-accent/60"
               >
                 Back to terminal
               </Link>
@@ -143,9 +143,9 @@ export function HistoryView() {
                     {position.side}
                   </Badge>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold">
+                    <p className="text-[13px] font-bold">
                       {position.symbol}{" "}
-                      <span className="font-mono text-[10px] font-semibold text-muted-foreground">
+                      <span className="font-mono text-[10px] font-bold text-muted-foreground">
                         {position.lots.toFixed(2)} lots
                       </span>
                     </p>
@@ -160,7 +160,7 @@ export function HistoryView() {
                   </div>
                   <span
                     className={cn(
-                      "inline-flex items-center gap-0.5 font-mono text-[13px] font-semibold tabular-nums",
+                      "inline-flex items-center gap-0.5 font-mono text-[13px] font-bold tabular-nums",
                       positive ? "text-profit" : "text-loss",
                     )}
                   >

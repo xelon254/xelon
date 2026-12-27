@@ -11,7 +11,7 @@ export default function TermsPage() {
     <article className="space-y-8">
       <header className="space-y-3">
         <p className="eyebrow">Legal</p>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
           Terms of use
         </h1>
         <p className="text-sm text-muted-foreground">
@@ -21,7 +21,7 @@ export default function TermsPage() {
 
       <div className="space-y-6 text-sm leading-relaxed text-muted-foreground">
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             1. The service
           </h2>
           <p>
@@ -34,7 +34,7 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             2. Accounts
           </h2>
           <p>
@@ -47,7 +47,7 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             3. Deposits, withdrawals, and balances
           </h2>
           <p>
@@ -60,7 +60,7 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             4. Market data and execution
           </h2>
           <p>
@@ -75,7 +75,7 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             5. Risk
           </h2>
           <p>
@@ -86,7 +86,7 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             6. Acceptable use
           </h2>
           <p>
@@ -97,7 +97,7 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             7. Liability
           </h2>
           <p>
@@ -108,21 +108,21 @@ export default function TermsPage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-base font-semibold text-foreground">
+          <h2 className="text-base font-bold text-foreground">
             8. Contact
           </h2>
           <p>
             Questions about these terms? Email{" "}
             <a
               href="mailto:support.xelonmarkets@xelonmarkets.tech"
-              className="font-semibold text-brand hover:text-brand/80"
+              className="font-bold text-brand hover:text-brand/80"
             >
               support.xelonmarkets@xelonmarkets.tech
             </a>{" "}
             or use the{" "}
             <Link
               href="/legal/contact"
-              className="font-semibold text-brand hover:text-brand/80"
+              className="font-bold text-brand hover:text-brand/80"
             >
               contact form
             </Link>

@@ -13,7 +13,7 @@ export default function ContactPage() {
     <div className="space-y-8">
       <header className="space-y-3">
         <p className="eyebrow">Contact</p>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
           Talk to us
         </h1>
         <p className="max-w-xl text-pretty text-sm leading-relaxed text-muted-foreground">
@@ -30,7 +30,7 @@ export default function ContactPage() {
         <div className="space-y-4">
           <div className="rounded-xl border border-line bg-panel-soft p-5">
             <Mail className="size-5 text-brand" aria-hidden="true" />
-            <p className="mt-3 text-sm font-semibold text-foreground">Email</p>
+            <p className="mt-3 text-sm font-bold text-foreground">Email</p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               support.xelonmarkets@xelonmarkets.tech
             </p>
@@ -40,7 +40,7 @@ export default function ContactPage() {
               className="size-5 text-brand"
               aria-hidden="true"
             />
-            <p className="mt-3 text-sm font-semibold text-foreground">
+            <p className="mt-3 text-sm font-bold text-foreground">
               Response time
             </p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">

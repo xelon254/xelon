@@ -117,9 +117,9 @@ export function Watchlist({
 
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="text-[13px] font-semibold">{symbol}</span>
+                        <span className="text-[13px] font-bold">{symbol}</span>
                         {selected ? (
-                          <span className="text-[9px] font-semibold uppercase tracking-wide text-foreground">
+                          <span className="text-[9px] font-bold uppercase tracking-wide text-foreground">
                             Selected
                           </span>
                         ) : null}
@@ -130,13 +130,13 @@ export function Watchlist({
                     </span>
 
                     <span className="text-right">
-                      <span className="block font-mono text-[13px] font-semibold tabular-nums text-foreground">
+                      <span className="block font-mono text-[13px] font-bold tabular-nums text-foreground">
                         {formatPrice(quote.bid, instrument.precision)}
                       </span>
                       <span className="mt-0.5 flex items-center justify-end gap-1">
                         <span
                           className={cn(
-                            "flex items-center gap-0.5 font-mono text-[10px] font-semibold tabular-nums",
+                            "flex items-center gap-0.5 font-mono text-[10px] font-bold tabular-nums",
                             positive ? "text-gain" : "text-loss",
                           )}
                         >
@@ -166,7 +166,7 @@ export function Watchlist({
         )}
 
         <div className="flex items-center justify-between border-t border-line/60 px-5 py-3">
-          <span className="flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground">
+          <span className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.8)]" />
             Prices update continuously
           </span>

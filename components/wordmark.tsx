@@ -54,7 +54,7 @@ export function Wordmark({
       ) : null}
       <span
         className={cn(
-          "font-semibold leading-none tracking-tight text-foreground",
+          "font-bold leading-none tracking-tight text-foreground",
           styles.text,
         )}
       >

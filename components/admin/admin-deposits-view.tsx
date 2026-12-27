@@ -119,7 +119,7 @@ export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
       <section className="rounded-xl border border-line bg-panel">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">Pending manual deposits</h2>
+            <h2 className="text-sm font-bold">Pending manual deposits</h2>
             <p className="text-[11px] text-muted-foreground">
               Verify the M-Pesa code, then approve to credit the user&apos;s USD
               balance.
@@ -210,7 +210,7 @@ export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
 
       <section className="rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-4 py-3">
-          <h2 className="text-sm font-semibold">Processed deposits</h2>
+          <h2 className="text-sm font-bold">Processed deposits</h2>
         </div>
         {processed.length === 0 ? (
           <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">
@@ -284,7 +284,7 @@ export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
           </DialogHeader>
 
           <div className="space-y-3">
-            <p className="text-sm font-semibold">Reason shown to the user</p>
+            <p className="text-sm font-bold">Reason shown to the user</p>
             <div className="space-y-1.5" role="radiogroup" aria-label="Rejection reason">
               {rejectReasons.map((reason) => {
                 const active = rejectReason === reason;

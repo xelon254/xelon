@@ -145,7 +145,7 @@ export function SettingsView() {
     <div className="space-y-5">
       <div>
         <p className="eyebrow">Settings</p>
-        <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[28px]">
+        <h1 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-[28px]">
           Account preferences
         </h1>
         <p className="mt-1 text-[13px] text-muted-foreground">
@@ -155,7 +155,7 @@ export function SettingsView() {
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <Card className="p-5 sm:p-6">
-          <p className="text-sm font-semibold">Profile</p>
+          <p className="text-sm font-bold">Profile</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             Stored in your Supabase profile row.
           </p>
@@ -235,7 +235,7 @@ export function SettingsView() {
 
         <div className="space-y-5">
           <Card className="p-5">
-            <p className="text-sm font-semibold">Appearance</p>
+            <p className="text-sm font-bold">Appearance</p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Theme preference is saved on this device.
             </p>
@@ -258,7 +258,7 @@ export function SettingsView() {
                     aria-checked={active}
                     onClick={() => setTheme(item.id)}
                     className={cn(
-                      "inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition-colors",
+                      "inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-[11px] font-bold transition-colors",
                       active
                         ? "bg-primary text-primary-foreground"
                         : "text-muted-foreground hover:text-foreground",
@@ -278,7 +278,7 @@ export function SettingsView() {
           </Card>
 
           <Card className="p-5">
-            <p className="text-sm font-semibold">Notifications</p>
+            <p className="text-sm font-bold">Notifications</p>
             <div className="mt-4 space-y-3">
               {[
                 {
@@ -310,7 +310,7 @@ export function SettingsView() {
                   />
                   <Label
                     htmlFor={item.id}
-                    className="text-[13px] font-semibold text-muted-foreground"
+                    className="text-[13px] font-bold text-muted-foreground"
                   >
                     {item.label}
                   </Label>

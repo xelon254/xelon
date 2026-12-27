@@ -49,7 +49,7 @@ export default async function AdminUsersPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">Users</h1>
+        <h1 className="text-xl font-bold tracking-tight">Users</h1>
         <p className="mt-1 text-[12px] text-muted-foreground">
           Adjust balances (every change is logged) and grant admin access.
         </p>

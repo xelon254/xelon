@@ -67,7 +67,7 @@ export default async function AdminDepositsPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">
+        <h1 className="text-xl font-bold tracking-tight">
           Manual deposits
         </h1>
         <p className="mt-1 text-[12px] text-muted-foreground">

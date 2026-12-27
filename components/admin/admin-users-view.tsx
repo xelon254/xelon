@@ -275,7 +275,7 @@ export function AdminUsersView({
                   return (
                     <TableRow key={row.id}>
                       <TableCell>
-                        <p className="text-[12.5px] font-semibold">
+                        <p className="text-[12.5px] font-bold">
                           {row.email}
                           {isSelf ? (
                             <span className="ml-1.5 text-[10px] text-muted-foreground">

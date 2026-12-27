@@ -54,11 +54,11 @@ function AccountChip({ email }: { email: string }) {
   return (
     <div className="mx-3 mt-4 rounded-xl border border-line bg-panel p-3">
       <div className="flex items-center gap-2.5">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-[11px] font-semibold uppercase text-brand">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-[11px] font-bold uppercase text-brand">
           {initial}
         </span>
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold">Standard account</p>
+          <p className="truncate text-xs font-bold">Standard account</p>
           <p className="truncate text-[10px] text-muted-foreground">{email}</p>
         </div>
       </div>
@@ -100,7 +100,7 @@ function SidebarNav({
             className={cn(
               "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] transition-colors",
               active
-                ? "bg-primary/[0.09] font-semibold text-foreground ring-1 ring-inset ring-primary/20"
+                ? "bg-primary/[0.09] font-bold text-foreground ring-1 ring-inset ring-primary/20"
                 : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground",
             )}
           >

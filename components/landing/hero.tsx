@@ -37,18 +37,18 @@ export function Hero() {
       <div className="container relative py-16 sm:py-24 lg:py-32">
         <div className="grid items-center gap-16 lg:grid-cols-[1.04fr_0.96fr] lg:gap-12">
           <div className="max-w-[38rem]">
-            <div className="inline-flex items-center gap-2 rounded-full border border-gain/50 bg-gain/[0.06] px-3 py-1.5 text-[11px] font-semibold text-foreground shadow-[0_0_16px_hsl(var(--gain)/0.25)]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-gain/50 bg-gain/[0.06] px-3 py-1.5 text-[11px] font-bold text-foreground shadow-[0_0_16px_hsl(var(--gain)/0.25)]">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="absolute inline-flex h-full w-full animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-gain" />
               </span>
               Forex · Metals · Crypto · Synthetics
-              <span className="ml-1 rounded-full border border-gain/50 bg-gain/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-gain">
+              <span className="ml-1 rounded-full border border-gain/50 bg-gain/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gain">
                 Live
               </span>
             </div>
 
-            <h1 className="mt-6 text-[2.75rem] font-semibold leading-[0.98] sm:text-[3.75rem] lg:text-[4.75rem]">
+            <h1 className="mt-6 text-[2.75rem] font-bold leading-[0.98] sm:text-[3.75rem] lg:text-[4.75rem]">
               <span className="heading-gradient block">Trade the</span>
               <span className="heading-gradient relative inline-block">
                 world&apos;s markets

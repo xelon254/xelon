@@ -154,7 +154,7 @@ function NotificationRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
-          <p className="text-[13px] font-semibold">{item.title}</p>
+          <p className="text-[13px] font-bold">{item.title}</p>
           <button
             type="button"
             onClick={() => onRemove(item.id)}
@@ -175,7 +175,7 @@ function NotificationRow({
             <button
               type="button"
               onClick={() => onMarkRead(item.id)}
-              className="text-[10px] font-semibold text-brand transition-colors hover:text-brand/80"
+              className="text-[10px] font-bold text-brand transition-colors hover:text-brand/80"
             >
               Mark as read
             </button>

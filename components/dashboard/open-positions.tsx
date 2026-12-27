@@ -119,13 +119,13 @@ function PositionRow({
           {position.side}
         </Badge>
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[13px] font-semibold">
+          <p className="flex items-center gap-1.5 text-[13px] font-bold">
             {position.symbol}
-            <span className="font-mono text-[10px] font-semibold text-muted-foreground">
+            <span className="font-mono text-[10px] font-bold text-muted-foreground">
               {position.lots.toFixed(2)} lots
             </span>
             {pending ? (
-              <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <span className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                 Opening…
               </span>
             ) : null}
@@ -171,7 +171,7 @@ function PositionRow({
       <div className="flex items-center justify-end gap-2 text-right">
         <span
           className={cn(
-            "inline-flex items-center gap-0.5 rounded px-1 font-mono text-[12px] font-semibold tabular-nums",
+            "inline-flex items-center gap-0.5 rounded px-1 font-mono text-[12px] font-bold tabular-nums",
             positive ? "text-profit" : "text-loss",
             flash === "flash-up" && "animate-flash-profit",
             flash === "flash-down" && "animate-flash-loss",

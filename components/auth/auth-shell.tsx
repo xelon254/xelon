@@ -39,7 +39,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
 
         <div className="relative mt-auto max-w-[27rem]">
           <p className="eyebrow mb-4">Forex · Metals · Crypto · Synthetics</p>
-          <h1 className="heading-gradient text-[clamp(2rem,2.6vw,2.75rem)] font-semibold leading-[1.05]">
+          <h1 className="heading-gradient text-[clamp(2rem,2.6vw,2.75rem)] font-bold leading-[1.05]">
             Trade the world&apos;s markets.
           </h1>
           <p className="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-muted-foreground">
@@ -53,7 +53,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
                 <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                   Gold · XAUUSD
                 </p>
-                <p className="mt-1 font-mono text-xl font-semibold tabular-nums">
+                <p className="mt-1 font-mono text-xl font-bold tabular-nums">
                   3,378.40
                 </p>
               </div>

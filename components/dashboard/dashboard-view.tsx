@@ -47,8 +47,10 @@ export function DashboardView() {
     if (!zoomed) {
       return;
     }
-    const previousOverflow = document.body.style.overflow;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         setZoomed(false);
@@ -56,7 +58,8 @@ export function DashboardView() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousHtmlOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [zoomed]);
@@ -92,7 +95,7 @@ export function DashboardView() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Dashboard</p>
-          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[28px]">
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-[28px]">
             Your trading overview
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
@@ -102,7 +105,7 @@ export function DashboardView() {
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold",
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold",
               mode === "live"
                 ? "border-gain/60 bg-gain/10 text-gain shadow-[0_0_0_1px_hsl(var(--gain)/0.25),0_0_18px_hsl(var(--gain)/0.4)]"
                 : "border-line bg-panel text-muted-foreground",

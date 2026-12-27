@@ -107,7 +107,7 @@ function ClientCheckCard({
   if (!check) {
     return (
       <div className="rounded-lg border border-line bg-panel-soft p-2.5 text-[11px]">
-        <p className="font-semibold text-foreground/80">{KYC_DOC_LABELS[kind]}</p>
+        <p className="font-bold text-foreground/80">{KYC_DOC_LABELS[kind]}</p>
         <p className="mt-1 text-muted-foreground">
           No browser check recorded for this upload.
         </p>
@@ -125,7 +125,7 @@ function ClientCheckCard({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold">{KYC_DOC_LABELS[kind]}</p>
+        <p className="text-[11px] font-bold">{KYC_DOC_LABELS[kind]}</p>
         <Badge
           variant={check.ok ? "success" : "destructive"}
           className="px-1.5 py-0 text-[9px] leading-4"
@@ -314,7 +314,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
       <section className="rounded-xl border border-line bg-panel">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">Pending reviews</h2>
+            <h2 className="text-sm font-bold">Pending reviews</h2>
             <p className="text-[11px] text-muted-foreground">
               Compare the ID front, back, and selfie before approving.
             </p>
@@ -347,7 +347,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                     </TableCell>
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell>
-                      <p className="text-[12.5px] font-semibold">
+                      <p className="text-[12.5px] font-bold">
                         {row.fullName}
                       </p>
                       <p className="font-mono text-[11px] text-muted-foreground">
@@ -376,7 +376,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
 
       <section className="rounded-xl border border-line bg-panel">
         <div className="border-b border-line px-4 py-3">
-          <h2 className="text-sm font-semibold">Review history</h2>
+          <h2 className="text-sm font-bold">Review history</h2>
         </div>
         {processed.length === 0 ? (
           <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">
@@ -404,7 +404,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                     </TableCell>
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell>
-                      <p className="text-[12.5px] font-semibold">
+                      <p className="text-[12.5px] font-bold">
                         {row.fullName}
                       </p>
                       <p className="font-mono text-[11px] text-muted-foreground">
@@ -466,13 +466,13 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                   <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                     Applicant name
                   </p>
-                  <p className="mt-0.5 font-semibold">{reviewTarget.fullName}</p>
+                  <p className="mt-0.5 font-bold">{reviewTarget.fullName}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                     National ID number
                   </p>
-                  <p className="mt-0.5 font-mono font-semibold">
+                  <p className="mt-0.5 font-mono font-bold">
                     {reviewTarget.idNumber}
                   </p>
                 </div>
@@ -480,7 +480,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                   <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                     Date of birth
                   </p>
-                  <p className="mt-0.5 font-semibold">
+                  <p className="mt-0.5 font-bold">
                     {formatDob(reviewTarget.dateOfBirth)}
                   </p>
                 </div>
@@ -488,7 +488,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                   <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                     Account
                   </p>
-                  <p className="mt-0.5 truncate font-semibold">
+                  <p className="mt-0.5 truncate font-bold">
                     {reviewTarget.email}
                   </p>
                 </div>
@@ -496,7 +496,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
 
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold">Documents</p>
+                  <p className="text-sm font-bold">Documents</p>
                   <p className="text-[10px] text-muted-foreground">
                     Only signed-in admins can open these files. Files are
                     deleted automatically on approval.
@@ -543,7 +543,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                           />
                         </a>
                         <figcaption className="flex items-center justify-between gap-2 px-2.5 py-2 text-[11px]">
-                          <span className="font-semibold">
+                          <span className="font-bold">
                             {KYC_DOC_LABELS[kind]}
                           </span>
                           <a
@@ -563,7 +563,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
 
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold">Automated checks</p>
+                  <p className="text-sm font-bold">Automated checks</p>
                   {reviewTarget.checks?.client?.idNumberMatched === true ? (
                     <Badge variant="success">
                       <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
@@ -695,7 +695,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
           </DialogHeader>
 
           <div className="mt-4 space-y-3">
-            <p className="text-sm font-semibold">Reason shown to the user</p>
+            <p className="text-sm font-bold">Reason shown to the user</p>
             <div
               className="space-y-1.5"
               role="radiogroup"

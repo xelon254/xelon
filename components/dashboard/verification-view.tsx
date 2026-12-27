@@ -155,7 +155,7 @@ function DocSlotCard({
           )}
           aria-hidden="true"
         />
-        <Label htmlFor={inputId} className="text-[12px] font-semibold">
+        <Label htmlFor={inputId} className="text-[12px] font-bold">
           {KYC_DOC_LABELS[kind]}
         </Label>
       </div>
@@ -595,7 +595,7 @@ export function VerificationView() {
   const header = (
     <div>
       <p className="eyebrow">Verification</p>
-      <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-[28px]">
+      <h1 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-[28px]">
         Identity verification
       </h1>
       <p className="mt-1 text-[13px] text-muted-foreground">
@@ -614,7 +614,7 @@ export function VerificationView() {
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
-              <p className="text-sm font-semibold">
+              <p className="text-sm font-bold">
                 No verification needed for practice
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
@@ -654,7 +654,7 @@ export function VerificationView() {
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold">Identity verified</p>
+                <p className="text-sm font-bold">Identity verified</p>
                 <Badge variant="success">{KYC_STATUS_LABELS.approved}</Badge>
               </div>
               <p className="mt-1 text-[12px] text-muted-foreground">
@@ -680,7 +680,7 @@ export function VerificationView() {
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold">
+                <p className="text-sm font-bold">
                   Verification under review
                 </p>
                 <Badge variant="warning">{KYC_STATUS_LABELS.pending}</Badge>
@@ -706,7 +706,7 @@ export function VerificationView() {
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold">
+                <p className="text-sm font-bold">
                   Verification needs attention
                 </p>
                 <Badge variant="destructive">
@@ -734,7 +734,7 @@ export function VerificationView() {
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="text-sm font-semibold">
+              <p className="text-sm font-bold">
                 Verify your identity to withdraw
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
@@ -753,7 +753,7 @@ export function VerificationView() {
           <div className="flex items-center gap-2">
             <IdCard className="h-4 w-4 text-brand" aria-hidden="true" />
             <div>
-              <p className="text-sm font-semibold">Submit your documents</p>
+              <p className="text-sm font-bold">Submit your documents</p>
               <p className="text-[11px] text-muted-foreground">
                 National ID only — front, back, and a selfie.
               </p>
@@ -862,7 +862,7 @@ export function VerificationView() {
             </div>
 
             <div>
-              <p className="text-sm font-semibold">Documents</p>
+              <p className="text-sm font-bold">Documents</p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 Photos are checked on this device, converted to clean JPEGs
                 (metadata stripped), and stored privately.
@@ -925,7 +925,7 @@ export function VerificationView() {
       {submissions.length > 0 ? (
         <Card className="overflow-hidden">
           <div className="border-b border-line/70 px-5 py-4">
-            <p className="text-sm font-semibold">Verification history</p>
+            <p className="text-sm font-bold">Verification history</p>
             <p className="text-[11px] text-muted-foreground">
               Recent submissions on this account
             </p>
@@ -937,7 +937,7 @@ export function VerificationView() {
                 className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
               >
                 <div className="min-w-0">
-                  <p className="text-[13px] font-semibold">
+                  <p className="text-[13px] font-bold">
                     National ID · {item.full_name}
                   </p>
                   <p className="text-[10px] text-muted-foreground">

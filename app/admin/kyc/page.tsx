@@ -73,7 +73,7 @@ export default async function AdminKycPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">KYC review</h1>
+        <h1 className="text-xl font-bold tracking-tight">KYC review</h1>
         <p className="mt-1 text-[12px] text-muted-foreground">
           Check the National ID front, back, and selfie before approving
           withdrawals.

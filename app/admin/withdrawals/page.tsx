@@ -65,7 +65,7 @@ export default async function AdminWithdrawalsPage() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">Withdrawals</h1>
+        <h1 className="text-xl font-bold tracking-tight">Withdrawals</h1>
         <p className="mt-1 text-[12px] text-muted-foreground">
           Confirm the payout to the user&apos;s M-Pesa number, then approve to
           debit their balance.
