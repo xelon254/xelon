@@ -36,7 +36,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </span>
             <Link
               href="/forgot-password"
-              className="mt-1 inline-block font-medium text-brand underline underline-offset-2 hover:text-brand/80"
+              className="mt-1 inline-block font-semibold text-brand underline underline-offset-2 hover:text-brand/80"
             >
               Request a new reset link
             </Link>

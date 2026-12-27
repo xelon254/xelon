@@ -186,7 +186,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
           </h2>
           <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
             If an account can be created for{" "}
-            <span className="font-medium text-foreground">{sentTo}</span>,
+            <span className="font-semibold text-foreground">{sentTo}</span>,
             we&apos;ve sent a confirmation link. Click it to activate your
             account.
           </p>
@@ -194,7 +194,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
             Already registered?{" "}
             <Link
               href="/login"
-              className="font-medium text-brand hover:underline"
+              className="font-semibold text-brand hover:underline"
             >
               Log in instead
             </Link>
@@ -408,7 +408,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
             />
             <Label
               htmlFor="terms"
-              className="text-[13px] font-normal leading-relaxed text-muted-foreground"
+              className="text-[13px] font-semibold leading-relaxed text-muted-foreground"
             >
               I agree to the Xelon Market terms of use and privacy policy, and
               understand this is a simulation with no real funds.
@@ -448,7 +448,7 @@ export function SignupForm({ nextPath, demoPlan = false }: SignupFormProps) {
         Already have an account?{" "}
         <Link
           href="/login"
-          className="font-medium text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="font-semibold text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Log in
         </Link>

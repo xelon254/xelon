@@ -25,7 +25,12 @@ import { InstrumentIcon } from "@/components/instrument-icon";
 import { Input } from "@/components/ui/input";
 import { useAccount } from "@/lib/hooks/use-account";
 import { useExecution } from "@/lib/hooks/use-execution";
-import { useLeverage } from "@/lib/hooks/use-leverage";
+import {
+  LEVERAGE_OPTIONS,
+  formatLeverage,
+  setLeverage,
+  useLeverage,
+} from "@/lib/hooks/use-leverage";
 import { getInstrument, watchlistSymbols } from "@/lib/mock/markets";
 import type { Quote, Quotes } from "@/lib/services/types";
 import type { CandlePaletteId } from "@/lib/trading/chart-palette";
@@ -75,7 +80,7 @@ function DockButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-medium transition-colors",
+        "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold transition-colors",
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -155,9 +160,9 @@ function TerminalHistoryPanel({
                 {position.side}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[12px] font-medium">
+                <p className="text-[12px] font-semibold">
                   {position.symbol}{" "}
-                  <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                  <span className="font-mono text-[10px] font-semibold text-muted-foreground">
                     {position.lots.toFixed(2)} lots
                   </span>
                 </p>
@@ -391,7 +396,7 @@ export function TradingTerminal({
                   size={18}
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5 text-[12px] font-medium">
+                  <span className="flex items-center gap-1.5 text-[12px] font-semibold">
                     {itemSymbol}
                     {selected ? (
                       <span className="text-[9px] font-semibold uppercase tracking-wide text-foreground">
@@ -404,7 +409,7 @@ export function TradingTerminal({
                   </span>
                 </span>
                 <span className="text-right">
-                  <span className="block font-mono text-[12px] font-medium tabular-nums text-foreground">
+                  <span className="block font-mono text-[12px] font-semibold tabular-nums text-foreground">
                     {formatPrice(itemQuote.bid, item.precision)}
                   </span>
                   <span
@@ -497,6 +502,25 @@ export function TradingTerminal({
           </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <label className="inline-flex h-[30px] items-center gap-1.5 rounded-[2px] border border-line bg-panel-soft px-2 text-[10px] font-bold text-muted-foreground">
+              <span className="uppercase tracking-[0.08em]">Leverage</span>
+              <select
+                aria-label="Leverage"
+                value={leverage}
+                onChange={(event) => setLeverage(Number(event.target.value))}
+                className="cursor-pointer bg-transparent font-mono text-[10px] font-bold tabular-nums text-foreground outline-none"
+              >
+                {LEVERAGE_OPTIONS.map((option) => (
+                  <option
+                    key={option}
+                    value={option}
+                    className="bg-panel text-foreground"
+                  >
+                    {formatLeverage(option)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               onClick={handleOneClickClick}
@@ -513,7 +537,7 @@ export function TradingTerminal({
                   : "Enable one-click trading"
               }
               className={cn(
-                "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                 oneClick
                   ? "border-primary/45 bg-primary/10 text-brand"
                   : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",
@@ -532,7 +556,7 @@ export function TradingTerminal({
               onClick={onExit}
               aria-label="Exit zoom"
               title="Exit zoom (Esc)"
-              className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-line bg-panel-soft px-2 text-[10px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
             >
               <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Exit zoom</span>
@@ -627,7 +651,7 @@ export function TradingTerminal({
                 {kycStatus === "pending"
                   ? "Verification pending"
                   : "Verify to trade live"}
-                <span className="font-medium text-brand">View</span>
+                <span className="font-semibold text-brand">View</span>
               </Link>
             </div>
           ) : null}
@@ -718,7 +742,7 @@ export function TradingTerminal({
               <dl className="space-y-2 rounded-lg border border-line bg-panel-soft p-3 text-[12px]">
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted-foreground">Symbol</dt>
-                  <dd className="font-mono font-medium">{symbol}</dd>
+                  <dd className="font-mono font-semibold">{symbol}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted-foreground">Type</dt>

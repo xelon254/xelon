@@ -86,7 +86,7 @@ export function ForgotPasswordForm() {
           </h2>
           <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
             If an account exists for{" "}
-            <span className="font-medium text-foreground">{sentTo}</span>,
+            <span className="font-semibold text-foreground">{sentTo}</span>,
             we&apos;ve sent a password reset link. It may take a minute to
             arrive.
           </p>
@@ -186,7 +186,7 @@ export function ForgotPasswordForm() {
         Remembered it?{" "}
         <Link
           href="/login"
-          className="font-medium text-brand transition-colors hover:text-brand/80"
+          className="font-semibold text-brand transition-colors hover:text-brand/80"
         >
           Back to log in
         </Link>

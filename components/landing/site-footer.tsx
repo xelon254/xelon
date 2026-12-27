@@ -47,7 +47,7 @@ export function SiteFooter() {
 
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
             <div>
-              <p className="text-xs font-medium text-foreground">Platform</p>
+              <p className="text-xs font-semibold text-foreground">Platform</p>
               <ul className="mt-4 space-y-2.5">
                 {platformLinks.map((link) => (
                   <li key={link.label}>
@@ -63,7 +63,7 @@ export function SiteFooter() {
             </div>
 
             <div>
-              <p className="text-xs font-medium text-foreground">Company</p>
+              <p className="text-xs font-semibold text-foreground">Company</p>
               <ul className="mt-4 space-y-2.5">
                 {companyLinks.map((link) => (
                   <li key={link.label}>
@@ -79,13 +79,13 @@ export function SiteFooter() {
             </div>
 
             <div className="col-span-2 sm:col-span-1">
-              <p className="text-xs font-medium text-foreground">Get started</p>
+              <p className="text-xs font-semibold text-foreground">Get started</p>
               <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">
                 Open your account in under a minute.
               </p>
               <Link
                 href="/signup"
-                className="mt-4 inline-flex rounded-md text-[13px] font-medium text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-4 inline-flex rounded-md text-[13px] font-semibold text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Open an account →
               </Link>

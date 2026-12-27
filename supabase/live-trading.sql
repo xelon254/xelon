@@ -361,7 +361,7 @@ begin
   if p_lots is null or p_lots <= 0 or p_lots > 1000 then
     raise exception 'Enter a lot size greater than 0.';
   end if;
-  if p_leverage is null or p_leverage < 1 or p_leverage > 2000 then
+  if p_leverage is null or p_leverage < 0 or p_leverage > 2000 then
     raise exception 'Invalid leverage.';
   end if;
 
@@ -390,11 +390,14 @@ begin
     end if;
   end if;
 
-  v_margin := round(
-    p_lots * v_inst.contract_size * v_price / p_leverage
-      * public._quote_to_usd(p_symbol),
-    2
-  );
+  v_margin := case
+    when p_leverage = 0 then 0
+    else round(
+      p_lots * v_inst.contract_size * v_price / p_leverage
+        * public._quote_to_usd(p_symbol),
+      2
+    )
+  end;
 
   select balance into v_balance from public.profiles where id = v_user for update;
   if v_balance is null then
@@ -549,7 +552,7 @@ begin
   if p_lots is null or p_lots <= 0 or p_lots > 1000 then
     raise exception 'Enter a lot size greater than 0.';
   end if;
-  if p_leverage is null or p_leverage < 1 or p_leverage > 2000 then
+  if p_leverage is null or p_leverage < 0 or p_leverage > 2000 then
     raise exception 'Invalid leverage.';
   end if;
   if p_trigger_price is null or p_trigger_price <= 0 then
@@ -609,11 +612,14 @@ begin
     end if;
   end if;
 
-  v_margin := round(
-    p_lots * v_inst.contract_size * v_entry / p_leverage
-      * public._quote_to_usd(p_symbol),
-    2
-  );
+  v_margin := case
+    when p_leverage = 0 then 0
+    else round(
+      p_lots * v_inst.contract_size * v_entry / p_leverage
+        * public._quote_to_usd(p_symbol),
+      2
+    )
+  end;
 
   select balance into v_balance from public.profiles where id = v_user for update;
   if v_balance is null then
@@ -830,11 +836,14 @@ begin
       from public.market_quotes q
      where q.symbol = v_order.symbol;
 
-    v_margin := round(
-      v_order.lots * v_order.contract_size * v_fill / v_order.leverage
-        * public._quote_to_usd(v_order.symbol),
-      2
-    );
+    v_margin := case
+      when v_order.leverage = 0 then 0
+      else round(
+        v_order.lots * v_order.contract_size * v_fill / v_order.leverage
+          * public._quote_to_usd(v_order.symbol),
+        2
+      )
+    end;
 
     select balance into v_balance from public.profiles where id = v_order.user_id for update;
     select coalesce(sum(used_margin), 0) into v_used

@@ -28,7 +28,7 @@ function TickerChip({ item, hidden }: { item: TickerItem; hidden: boolean }) {
       <span className="text-[11px] font-semibold tracking-wide text-foreground">
         {item.symbol}
       </span>
-      <span className="font-mono text-xs font-medium tabular-nums text-foreground">
+      <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
         {item.price}
       </span>
       <span
@@ -108,7 +108,7 @@ export function TickerStrip() {
 
           <Link
             href="/signup"
-            className="hidden shrink-0 items-center gap-1 text-xs font-medium text-brand transition-colors hover:text-brand/80 sm:inline-flex"
+            className="hidden shrink-0 items-center gap-1 text-xs font-semibold text-brand transition-colors hover:text-brand/80 sm:inline-flex"
           >
             Open account
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

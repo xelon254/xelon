@@ -155,7 +155,7 @@ function DocSlotCard({
           )}
           aria-hidden="true"
         />
-        <Label htmlFor={inputId} className="text-[12px] font-medium">
+        <Label htmlFor={inputId} className="text-[12px] font-semibold">
           {KYC_DOC_LABELS[kind]}
         </Label>
       </div>
@@ -862,7 +862,7 @@ export function VerificationView() {
             </div>
 
             <div>
-              <p className="text-sm font-medium">Documents</p>
+              <p className="text-sm font-semibold">Documents</p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 Photos are checked on this device, converted to clean JPEGs
                 (metadata stripped), and stored privately.
@@ -937,7 +937,7 @@ export function VerificationView() {
                 className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
               >
                 <div className="min-w-0">
-                  <p className="text-[13px] font-medium">
+                  <p className="text-[13px] font-semibold">
                     National ID · {item.full_name}
                   </p>
                   <p className="text-[10px] text-muted-foreground">

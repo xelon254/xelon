@@ -158,7 +158,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
             <Label htmlFor="password">Password</Label>
             <Link
               href="/forgot-password"
-              className="rounded text-xs font-medium text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded text-xs font-semibold text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Forgot password?
             </Link>
@@ -196,7 +196,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
           />
           <Label
             htmlFor="remember"
-            className="text-[13px] font-normal text-muted-foreground"
+            className="text-[13px] font-semibold text-muted-foreground"
           >
             Remember me for 30 days
           </Label>
@@ -229,7 +229,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
         New to Xelon Market?{" "}
         <Link
           href={signupHref}
-          className="font-medium text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="font-semibold text-brand transition-colors hover:text-brand/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Open an account
         </Link>

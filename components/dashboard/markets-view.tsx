@@ -142,7 +142,7 @@ export function MarketsView() {
                 onClick={() => setFilter(item)}
                 aria-pressed={filter === item}
                 className={cn(
-                  "rounded-md px-3 py-1.5 text-[11px] font-medium transition-colors",
+                  "rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors",
                   filter === item
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -210,7 +210,7 @@ export function MarketsView() {
                           />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-[13px] font-medium leading-tight">
+                          <p className="text-[13px] font-semibold leading-tight">
                             {instrument.symbol}
                           </p>
                           <p className="mt-0.5 max-w-[11rem] truncate text-[11px] text-muted-foreground">
@@ -222,7 +222,7 @@ export function MarketsView() {
                         </Badge>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right font-mono text-[13px] font-medium tabular-nums text-foreground">
+                    <TableCell className="text-right font-mono text-[13px] font-semibold tabular-nums text-foreground">
                       {formatPrice(quote.bid, instrument.precision)}
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">
@@ -274,12 +274,12 @@ export function MarketsView() {
                     href={item.link}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[13px] font-medium transition-colors hover:text-brand"
+                    className="text-[13px] font-semibold transition-colors hover:text-brand"
                   >
                     {item.title}
                   </a>
                 ) : (
-                  <p className="text-[13px] font-medium">{item.title}</p>
+                  <p className="text-[13px] font-semibold">{item.title}</p>
                 )}
                 <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {item.published}
@@ -320,14 +320,14 @@ export function MarketsView() {
                   </p>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-medium">{event.title}</p>
+                  <p className="truncate text-[12px] font-semibold">{event.title}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {event.country} · f/c {event.forecast} · prev {event.previous}
                   </p>
                 </div>
                 <span
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-[9px] font-medium",
+                    "rounded-full border px-2 py-0.5 text-[9px] font-semibold",
                     impactTone[event.impact],
                   )}
                 >

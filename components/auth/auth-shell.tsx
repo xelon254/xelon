@@ -43,7 +43,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
             Trade the world&apos;s markets.
           </h1>
           <p className="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-muted-foreground">
-            Leverage up to 1:2000 and instant execution — all from one focused
+            Leverage up to 1:Unlimited and instant execution — all from one focused
             workspace built for people who take markets seriously.
           </p>
 
@@ -53,7 +53,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
                 <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                   Gold · XAUUSD
                 </p>
-                <p className="mt-1 font-mono text-xl font-medium tabular-nums">
+                <p className="mt-1 font-mono text-xl font-semibold tabular-nums">
                   3,378.40
                 </p>
               </div>

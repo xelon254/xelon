@@ -162,10 +162,10 @@ export function Topbar({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60">
             <DropdownMenuLabel className="space-y-0.5">
-              <p className="truncate text-[13px] font-medium text-foreground">
+              <p className="truncate text-[13px] font-semibold text-foreground">
                 {email}
               </p>
-              <p className="text-[10px] font-normal text-muted-foreground">
+              <p className="text-[10px] font-semibold text-muted-foreground">
                 Standard account
               </p>
             </DropdownMenuLabel>

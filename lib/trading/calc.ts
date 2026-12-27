@@ -44,6 +44,9 @@ export function marginRequired(
   leverage: number,
   quotes: Quotes,
 ): number {
+  if (!Number.isFinite(leverage) || leverage <= 0) {
+    return 0;
+  }
   return (
     (lots * instrument.contractSize * price * quoteToUsd(instrument, quotes)) /
     leverage

@@ -284,7 +284,7 @@ export function AdminDepositsView({ rows }: { rows: AdminDepositRow[] }) {
           </DialogHeader>
 
           <div className="space-y-3">
-            <p className="text-sm font-medium">Reason shown to the user</p>
+            <p className="text-sm font-semibold">Reason shown to the user</p>
             <div className="space-y-1.5" role="radiogroup" aria-label="Rejection reason">
               {rejectReasons.map((reason) => {
                 const active = rejectReason === reason;

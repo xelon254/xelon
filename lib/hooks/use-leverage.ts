@@ -4,14 +4,18 @@ import { useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "xelon.leverage";
 
-/** Standard leverage choices, from fully funded up to 1:2000. */
+/** Standard leverage choices, from fully funded up to 1:2000, plus 0 = unlimited. */
 export const LEVERAGE_OPTIONS = [
-  1, 2, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000,
+  1, 2, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 0,
 ] as const;
 
 export type Leverage = (typeof LEVERAGE_OPTIONS)[number];
 
 export const DEFAULT_LEVERAGE: Leverage = 100;
+
+export function formatLeverage(value: number): string {
+  return value === 0 ? "1:Unlimited" : `1:${value}`;
+}
 
 const listeners = new Set<() => void>();
 let cached: Leverage | null = null;

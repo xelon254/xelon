@@ -767,7 +767,7 @@ export function ChartPanel({
                 aria-pressed={zoomed}
                 title={zoomed ? "Exit zoom (Esc)" : "Zoom trading zone"}
                 className={cn(
-                  "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-medium transition-colors",
+                  "inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2 text-[10px] font-semibold transition-colors",
                   zoomed
                     ? "border-primary/40 bg-primary/10 text-brand hover:bg-primary/15"
                     : "border-line bg-panel-soft text-muted-foreground hover:text-foreground",

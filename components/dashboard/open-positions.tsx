@@ -119,9 +119,9 @@ function PositionRow({
           {position.side}
         </Badge>
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[13px] font-medium">
+          <p className="flex items-center gap-1.5 text-[13px] font-semibold">
             {position.symbol}
-            <span className="font-mono text-[10px] font-normal text-muted-foreground">
+            <span className="font-mono text-[10px] font-semibold text-muted-foreground">
               {position.lots.toFixed(2)} lots
             </span>
             {pending ? (

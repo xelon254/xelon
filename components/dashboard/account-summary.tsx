@@ -9,7 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAccount } from "@/lib/hooks/use-account";
-import { useLeverage, LEVERAGE_OPTIONS, setLeverage } from "@/lib/hooks/use-leverage";
+import {
+  useLeverage,
+  LEVERAGE_OPTIONS,
+  formatLeverage,
+  setLeverage,
+} from "@/lib/hooks/use-leverage";
 import { useMarketData } from "@/lib/hooks/use-market-data";
 import { getInstrument } from "@/lib/mock/markets";
 import { marginRequired, positionPnl, quoteToUsd } from "@/lib/trading/calc";
@@ -42,7 +47,7 @@ function Metric({
         </span>
       </Tooltip>
       <p
-        className={`font-mono text-xl font-medium tabular-nums text-foreground ${valueClassName ?? ""}`}
+        className={`font-mono text-xl font-semibold tabular-nums text-foreground ${valueClassName ?? ""}`}
       >
         {value}
       </p>
@@ -133,7 +138,7 @@ export function AccountSummary() {
                         value={option}
                         className="bg-panel text-foreground"
                       >
-                        1:{option}
+                        {formatLeverage(option)}
                       </option>
                     ))}
                   </select>
@@ -145,7 +150,7 @@ export function AccountSummary() {
               type="button"
               onClick={() => setDepositOpen(true)}
               className={cn(
-                "mt-3 block rounded-md font-mono text-[30px] font-medium leading-none tracking-tight tabular-nums transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[32px]",
+                "mt-3 block rounded-md font-mono text-[30px] font-semibold leading-none tracking-tight tabular-nums transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[32px]",
                 flash === "flash-up" && "animate-flash-up",
                 flash === "flash-down" && "animate-flash-down",
               )}
@@ -211,7 +216,7 @@ export function AccountSummary() {
                   ? `${((usedMargin / equity) * 100).toFixed(1)}% of equity`
                   : "0% of equity"
               }
-              info={`Margin locked by open positions at 1:${leverage} leverage.`}
+              info={`Margin locked by open positions at ${formatLeverage(leverage)} leverage.`}
             />
             <Metric
               label="Margin level"

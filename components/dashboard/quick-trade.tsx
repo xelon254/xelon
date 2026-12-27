@@ -21,6 +21,7 @@ import { useAccount } from "@/lib/hooks/use-account";
 import { useExecution } from "@/lib/hooks/use-execution";
 import {
   LEVERAGE_OPTIONS,
+  formatLeverage,
   setLeverage,
   useLeverage,
 } from "@/lib/hooks/use-leverage";
@@ -564,7 +565,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 </p>
                 <Link
                   href="/dashboard/verification"
-                  className="mt-1 inline-flex font-medium text-brand hover:underline"
+                  className="mt-1 inline-flex font-semibold text-brand hover:underline"
                 >
                   {account.kycStatus === "pending"
                     ? "View status"
@@ -623,13 +624,13 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
               <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 Instrument
               </p>
-              <p className="mt-0.5 text-[13px] font-medium">{symbol}</p>
+              <p className="mt-0.5 text-[13px] font-semibold">{symbol}</p>
             </div>
             <div className="text-right">
               <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 Bid / Ask
               </p>
-              <p className="mt-0.5 font-mono text-[11px] font-medium tabular-nums text-foreground">
+              <p className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-foreground">
                 {formatPrice(quote.bid, instrument.precision)} /{" "}
                 {formatPrice(quote.ask, instrument.precision)}
               </p>
@@ -793,7 +794,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             >
               {LEVERAGE_OPTIONS.map((option) => (
                 <option key={option} value={option}>
-                  1:{option}
+                  {formatLeverage(option)}
                 </option>
               ))}
             </select>
@@ -842,7 +843,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
                 <dt className="text-muted-foreground">
                   {isStopLimitType(pendingType) ? "Stop / limit" : "Entry"}
                 </dt>
-                <dd className="font-mono font-medium tabular-nums text-foreground">
+                <dd className="font-mono font-semibold tabular-nums text-foreground">
                   {isStopLimitType(pendingType)
                     ? `${trigger || "—"} / ${limit || "—"}`
                     : trigger || "—"}
@@ -851,21 +852,21 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             ) : null}
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">Est. notional</dt>
-              <dd className="font-mono font-medium tabular-nums text-foreground">
+              <dd className="font-mono font-semibold tabular-nums text-foreground">
                 {formatMoney(exposure)}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">
-                Est. margin (1:{leverage})
+                Est. margin ({formatLeverage(leverage)})
               </dt>
-              <dd className="font-mono font-medium tabular-nums text-foreground">
+              <dd className="font-mono font-semibold tabular-nums text-foreground">
                 {formatMoney(margin)}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">Pip value</dt>
-              <dd className="font-mono font-medium tabular-nums text-foreground">
+              <dd className="font-mono font-semibold tabular-nums text-foreground">
                 {formatMoney(validLots ? pipValue * lotsValue : pipValue)}
               </dd>
             </div>
@@ -920,7 +921,7 @@ export function QuickTrade({ symbol, quote }: QuickTradeProps) {
             <dl className="space-y-2 rounded-lg border border-line bg-panel-soft p-3 text-[12px]">
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">Symbol</dt>
-                <dd className="font-mono font-medium">{symbol}</dd>
+                <dd className="font-mono font-semibold">{symbol}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">Type</dt>

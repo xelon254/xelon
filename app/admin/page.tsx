@@ -198,7 +198,7 @@ export default async function AdminOverviewPage() {
           </div>
           <Link
             href="/admin/deposits"
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-brand transition-colors hover:text-brand/80"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand transition-colors hover:text-brand/80"
           >
             Open deposits
             <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -216,7 +216,7 @@ export default async function AdminOverviewPage() {
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-[12.5px] font-medium">
+                  <p className="truncate text-[12.5px] font-semibold">
                     {emailById.get(row.user_id) ?? "Unknown user"}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
@@ -238,7 +238,7 @@ export default async function AdminOverviewPage() {
           <h2 className="text-sm font-semibold">Newest users</h2>
           <Link
             href="/admin/users"
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-brand transition-colors hover:text-brand/80"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand transition-colors hover:text-brand/80"
           >
             Manage users
             <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -256,7 +256,7 @@ export default async function AdminOverviewPage() {
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-[12.5px] font-medium">
+                  <p className="truncate text-[12.5px] font-semibold">
                     {row.email ?? "Unknown user"}
                   </p>
                   <p className="text-[11px] text-muted-foreground">

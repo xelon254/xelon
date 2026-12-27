@@ -58,7 +58,7 @@ function AccountChip({ email }: { email: string }) {
           {initial}
         </span>
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium">Standard account</p>
+          <p className="truncate text-xs font-semibold">Standard account</p>
           <p className="truncate text-[10px] text-muted-foreground">{email}</p>
         </div>
       </div>
@@ -100,7 +100,7 @@ function SidebarNav({
             className={cn(
               "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] transition-colors",
               active
-                ? "bg-primary/[0.09] font-medium text-foreground ring-1 ring-inset ring-primary/20"
+                ? "bg-primary/[0.09] font-semibold text-foreground ring-1 ring-inset ring-primary/20"
                 : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground",
             )}
           >

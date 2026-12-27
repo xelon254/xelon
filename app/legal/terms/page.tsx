@@ -115,14 +115,14 @@ export default function TermsPage() {
             Questions about these terms? Email{" "}
             <a
               href="mailto:support.xelonmarkets@xelonmarkets.tech"
-              className="font-medium text-brand hover:text-brand/80"
+              className="font-semibold text-brand hover:text-brand/80"
             >
               support.xelonmarkets@xelonmarkets.tech
             </a>{" "}
             or use the{" "}
             <Link
               href="/legal/contact"
-              className="font-medium text-brand hover:text-brand/80"
+              className="font-semibold text-brand hover:text-brand/80"
             >
               contact form
             </Link>

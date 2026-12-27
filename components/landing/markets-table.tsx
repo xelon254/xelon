@@ -55,7 +55,7 @@ export function MarketsTable() {
               <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]" />
               Live prices
             </div>
-            <span className="text-[10px] font-medium text-muted-foreground">
+            <span className="text-[10px] font-semibold text-muted-foreground">
               Updates every ~2.4s
             </span>
           </div>
@@ -95,7 +95,7 @@ export function MarketsTable() {
                           />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-[13px] font-medium leading-tight">
+                          <p className="text-[13px] font-semibold leading-tight">
                             {instrument.symbol}
                           </p>
                           <p className="mt-0.5 max-w-[11rem] truncate text-[11px] text-muted-foreground">
@@ -109,7 +109,7 @@ export function MarketsTable() {
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right font-mono text-[13px] font-medium tabular-nums text-foreground">
+                    <TableCell className="text-right font-mono text-[13px] font-semibold tabular-nums text-foreground">
                       {formatPrice(quote.bid, instrument.precision)}
                     </TableCell>
                     <TableCell className="hidden text-right font-mono text-[13px] tabular-nums text-muted-foreground sm:table-cell">

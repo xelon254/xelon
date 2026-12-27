@@ -14,7 +14,7 @@ const proofPoints = [
     icon: ChartCandlestick,
     label: "Markets across 4 asset classes",
   },
-  { icon: Gauge, label: "Leverage 1:1 to 1:2000" },
+  { icon: Gauge, label: "Leverage 1:1 to 1:Unlimited" },
   { icon: BadgeCheck, label: "Live streaming pricing" },
 ];
 
@@ -37,7 +37,7 @@ export function Hero() {
       <div className="container relative py-16 sm:py-24 lg:py-32">
         <div className="grid items-center gap-16 lg:grid-cols-[1.04fr_0.96fr] lg:gap-12">
           <div className="max-w-[38rem]">
-            <div className="inline-flex items-center gap-2 rounded-full border border-gain/50 bg-gain/[0.06] px-3 py-1.5 text-[11px] font-medium text-foreground shadow-[0_0_16px_hsl(var(--gain)/0.25)]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-gain/50 bg-gain/[0.06] px-3 py-1.5 text-[11px] font-semibold text-foreground shadow-[0_0_16px_hsl(var(--gain)/0.25)]">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="absolute inline-flex h-full w-full animate-pulse-dot rounded-full bg-gain shadow-[0_0_8px_hsl(var(--gain)/0.9)]" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-gain" />
@@ -62,7 +62,7 @@ export function Hero() {
 
             <p className="mt-7 max-w-lg text-pretty text-[15px] leading-relaxed text-muted-foreground sm:text-base">
               One focused workspace for forex, metals, crypto, and synthetic
-              indices. Choose your own leverage up to 1:2000 and track
+              indices. Choose your own leverage up to 1:Unlimited and track
               everything on a live watchlist and a clean trade ticket — built for
               people who take markets seriously.
             </p>
@@ -83,7 +83,7 @@ export function Hero() {
             </div>
 
             <p className="mt-4 text-[11px] text-muted-foreground">
-              No deposit required · Choose leverage 1:1 to 1:2000
+              No deposit required · Choose leverage 1:1 to 1:Unlimited
             </p>
 
             <ul className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line/70 pt-6">

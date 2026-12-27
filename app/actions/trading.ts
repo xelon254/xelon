@@ -49,7 +49,13 @@ function validLeverage(value: number | undefined): number {
   if (value === undefined) {
     return 100;
   }
-  return Number.isFinite(value) && value >= 1 && value <= 2000 ? value : 100;
+  if (!Number.isFinite(value)) {
+    return 100;
+  }
+  if (value === 0) {
+    return 0;
+  }
+  return value >= 1 && value <= 2000 ? value : 100;
 }
 
 export type PlaceLiveOrderResult =

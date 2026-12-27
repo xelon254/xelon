@@ -57,7 +57,7 @@ export function HistoryView() {
           <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
             Closed trades
           </p>
-          <p className="mt-1.5 font-mono text-xl font-medium tabular-nums">
+          <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums">
             {closedPositions.length}
           </p>
         </Card>
@@ -67,7 +67,7 @@ export function HistoryView() {
           </p>
           <p
             className={cn(
-              "mt-1.5 font-mono text-xl font-medium tabular-nums",
+              "mt-1.5 font-mono text-xl font-semibold tabular-nums",
               totalPnl >= 0 ? "text-profit" : "text-loss",
             )}
           >
@@ -78,7 +78,7 @@ export function HistoryView() {
           <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
             Win rate
           </p>
-          <p className="mt-1.5 font-mono text-xl font-medium tabular-nums">
+          <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums">
             {winRate.toFixed(0)}%
           </p>
         </Card>
@@ -119,7 +119,7 @@ export function HistoryView() {
             action={
               <Link
                 href="/dashboard"
-                className="inline-flex h-8 items-center rounded-md border border-line px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent/60"
+                className="inline-flex h-8 items-center rounded-md border border-line px-3 text-xs font-semibold text-foreground transition-colors hover:bg-accent/60"
               >
                 Back to terminal
               </Link>
@@ -143,9 +143,9 @@ export function HistoryView() {
                     {position.side}
                   </Badge>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium">
+                    <p className="text-[13px] font-semibold">
                       {position.symbol}{" "}
-                      <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                      <span className="font-mono text-[10px] font-semibold text-muted-foreground">
                         {position.lots.toFixed(2)} lots
                       </span>
                     </p>

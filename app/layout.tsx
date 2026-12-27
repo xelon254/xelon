@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     template: "%s · Xelon Market",
   },
   description:
-    "Trade forex, metals, crypto, and synthetic indices on Xelon Market — zero spreads, leverage up to 1:2000, and instant execution from one focused workspace.",
+    "Trade forex, metals, crypto, and synthetic indices on Xelon Market — zero spreads, leverage up to 1:Unlimited, and instant execution from one focused workspace.",
   applicationName: "Xelon Market",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL ?? "https://xelonmarkets.tech",
@@ -35,7 +35,7 @@ export default function RootLayout({
       className={`${GeistSans.variable} ${GeistMono.variable}`}
       suppressHydrationWarning
     >
-      <body className="min-h-screen bg-background font-sans text-foreground antialiased">
+      <body className="min-h-screen bg-background font-sans font-semibold text-foreground antialiased">
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"

@@ -8,7 +8,7 @@ const items = [
   },
   {
     icon: Gauge,
-    value: "1:2000",
+    value: "1:Unlimited",
     label: "Maximum leverage, chosen by you*",
   },
   {

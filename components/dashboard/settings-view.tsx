@@ -258,7 +258,7 @@ export function SettingsView() {
                     aria-checked={active}
                     onClick={() => setTheme(item.id)}
                     className={cn(
-                      "inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-[11px] font-medium transition-colors",
+                      "inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold transition-colors",
                       active
                         ? "bg-primary text-primary-foreground"
                         : "text-muted-foreground hover:text-foreground",
@@ -310,7 +310,7 @@ export function SettingsView() {
                   />
                   <Label
                     htmlFor={item.id}
-                    className="text-[13px] font-normal text-muted-foreground"
+                    className="text-[13px] font-semibold text-muted-foreground"
                   >
                     {item.label}
                   </Label>
