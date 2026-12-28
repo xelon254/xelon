@@ -47,7 +47,9 @@ import {
   chartXToTime,
   hitTestChartDrawing,
   type DrawingTimeAxis,
+  type PlainLineLabel,
 } from "./chart-drawings-primitive";
+import { ChartVerticalGridPrimitive } from "./chart-grid-primitive";
 
 export type ChartLineMeta =
   | { kind: "position"; id: string; field: "stopLoss" | "takeProfit" }
@@ -66,6 +68,13 @@ type AnchorMeta = Extract<ChartLineMeta, { kind: "marketEntry" }>;
 
 type ProtectionField = "stopLoss" | "takeProfit";
 
+export type ChartLineLabelTone = "line" | "profit" | "loss" | "neutral";
+
+export type ChartLineLabel = {
+  text: string;
+  tone?: ChartLineLabelTone;
+};
+
 export type ChartLine = {
   key: string;
   price: number;
@@ -74,8 +83,15 @@ export type ChartLine = {
   dotted?: boolean;
   width?: 1 | 2 | 3 | 4;
   draggable?: boolean;
+  /** Hold the line briefly before dragging, so taps never move it. */
+  holdToDrag?: boolean;
   tappable?: boolean;
   removable?: boolean;
+  /** Draw a small unboxed label above the line instead of boxed titles. */
+  plainLabel?: boolean;
+  labelText?: string;
+  labelTone?: ChartLineLabelTone;
+  labelForPrice?: (price: number) => ChartLineLabel;
   titleForPrice?: (price: number) => string;
   meta?: ChartLineMeta;
 };
@@ -168,6 +184,8 @@ type DragState = {
   price: number;
   originalPrice: number;
   draggable: boolean;
+  holdTimer: number | null;
+  longPressed: boolean;
   anchor: AnchorMeta | null;
   field: ProtectionField | null;
   startX: number;
@@ -185,12 +203,66 @@ type MenuState = {
 
 const HIT_RADIUS_PX = 7;
 const CLICK_SLOP_PX = 4;
+const HOLD_DRAG_MS = 420;
 // Bid line forest green (matches candle up color), Ask line red.
 const BID_LINE_COLOR = "#228B22";
 const ASK_LINE_COLOR = "#FF0000";
 // MT5 stop levels (SL/TP previews): Red / forest green like the candles.
 const STOP_LINE_COLOR = "#FF0000";
 const TARGET_LINE_COLOR = "#228B22";
+
+const LABEL_TONE_COLORS: Record<
+  Exclude<ChartLineLabelTone, "line">,
+  { light: string; dark: string }
+> = {
+  profit: { light: "#085DBF", dark: "#52A8FF" },
+  loss: { light: "#C31D1D", dark: "#FF3D3D" },
+  neutral: { light: "#333333", dark: "#D3D9E4" },
+};
+
+function resolveLineLabelColor(
+  tone: ChartLineLabelTone | undefined,
+  lineColor: string,
+  isLight: boolean,
+): string {
+  if (!tone || tone === "line") {
+    return lineColor;
+  }
+  return isLight ? LABEL_TONE_COLORS[tone].light : LABEL_TONE_COLORS[tone].dark;
+}
+
+function syncPlainLabels(
+  primitive: ChartDrawingsPrimitive | null,
+  overlays: Map<string, OverlayEntry>,
+  isLight: boolean,
+): void {
+  if (!primitive) {
+    return;
+  }
+  const labels: PlainLineLabel[] = [];
+  for (const entry of overlays.values()) {
+    if (!entry.line.plainLabel) {
+      continue;
+    }
+    const resolved: ChartLineLabel = entry.line.labelForPrice
+      ? entry.line.labelForPrice(entry.price)
+      : {
+          text: entry.line.labelText ?? entry.line.title,
+          tone: entry.line.labelTone,
+        };
+    labels.push({
+      key: entry.line.key,
+      price: entry.price,
+      text: resolved.text,
+      color: resolveLineLabelColor(
+        resolved.tone ?? entry.line.labelTone,
+        entry.line.color,
+        isLight,
+      ),
+    });
+  }
+  primitive.setPlainLabels(labels);
+}
 
 const NO_INDICATORS: IndicatorConfig[] = [];
 const NO_DRAWINGS: ChartDrawing[] = [];
@@ -384,6 +456,8 @@ export function PriceChart({
   const onCancelPlacementRef = useRef(onCancelPlacement);
   const candlesRef = useRef(candles);
   const drawingPrimitiveRef = useRef<ChartDrawingsPrimitive | null>(null);
+  const gridPrimitiveRef = useRef<ChartVerticalGridPrimitive | null>(null);
+  const isLightRef = useRef(false);
   const drawingsRef = useRef(drawings);
   const drawingToolRef = useRef(drawingTool);
   const drawingColorRef = useRef(drawingColor);
@@ -413,6 +487,7 @@ export function PriceChart({
   const [fontsReady, setFontsReady] = useState(false);
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
+  isLightRef.current = isLight;
   const candlesReady = candles.length > 0;
 
   const effectiveCandles = useMemo(
@@ -705,12 +780,11 @@ export function PriceChart({
       },
       grid: {
         vertLines: {
-          color: chrome.grid,
-          style: LineStyle.Dotted,
+          visible: false,
         },
         horzLines: {
           color: chrome.grid,
-          style: LineStyle.Dotted,
+          style: LineStyle.Dashed,
         },
       },
       rightPriceScale: {
@@ -758,6 +832,9 @@ export function PriceChart({
     const drawingPrimitive = new ChartDrawingsPrimitive();
     series.attachPrimitive(drawingPrimitive);
     drawingPrimitiveRef.current = drawingPrimitive;
+    const gridPrimitive = new ChartVerticalGridPrimitive(chrome.grid);
+    series.attachPrimitive(gridPrimitive);
+    gridPrimitiveRef.current = gridPrimitive;
     setChartVersion((version) => version + 1);
 
     function mainPaneBounds() {
@@ -966,6 +1043,13 @@ export function PriceChart({
       }
     }
 
+    function clearHoldTimer(drag: DragState | null) {
+      if (drag?.holdTimer != null) {
+        window.clearTimeout(drag.holdTimer);
+        drag.holdTimer = null;
+      }
+    }
+
     function applyPreview(field: ProtectionField, price: number) {
       const color = field === "takeProfit" ? TARGET_LINE_COLOR : STOP_LINE_COLOR;
       const title = field === "takeProfit" ? "TP" : "SL";
@@ -1073,11 +1157,13 @@ export function PriceChart({
         if (selectedDrawingIdRef.current) {
           selectDrawing(null);
         }
-        draggingRef.current = {
+        const drag: DragState = {
           key: entry.line.key,
           price: entry.price,
           originalPrice: entry.price,
           draggable: Boolean(entry.line.draggable),
+          holdTimer: null,
+          longPressed: false,
           anchor: anchorMetaOf(entry.line.meta),
           field: null,
           startX: event.clientX,
@@ -1086,8 +1172,21 @@ export function PriceChart({
           downY: localY,
           moved: false,
         };
+        if (!drag.draggable && entry.line.holdToDrag) {
+          drag.holdTimer = window.setTimeout(() => {
+            const active = draggingRef.current;
+            if (!active || active !== drag || active.moved) {
+              return;
+            }
+            active.draggable = true;
+            active.longPressed = true;
+            active.holdTimer = null;
+            container!.style.cursor = "grabbing";
+          }, HOLD_DRAG_MS);
+        }
+        draggingRef.current = drag;
         capturePointer(event.pointerId);
-        container!.style.cursor = entry.line.draggable ? "grabbing" : "pointer";
+        container!.style.cursor = drag.draggable ? "grabbing" : "pointer";
         return;
       }
 
@@ -1283,14 +1382,20 @@ export function PriceChart({
       }
       event.preventDefault();
       event.stopPropagation();
-      if (
-        !drag.moved &&
-        Math.abs(event.clientX - drag.startX) < CLICK_SLOP_PX &&
-        Math.abs(event.clientY - drag.startY) < CLICK_SLOP_PX
-      ) {
+      const movedEnough =
+        drag.moved ||
+        Math.abs(event.clientX - drag.startX) >= CLICK_SLOP_PX ||
+        Math.abs(event.clientY - drag.startY) >= CLICK_SLOP_PX;
+      if (!movedEnough) {
         return;
       }
-      drag.moved = true;
+      if (!drag.moved) {
+        drag.moved = true;
+        if (!drag.draggable) {
+          clearHoldTimer(drag);
+          return;
+        }
+      }
       if (!drag.draggable) {
         return;
       }
@@ -1318,10 +1423,15 @@ export function PriceChart({
         entry.price = next;
         entry.api.applyOptions({
           price: next,
-          ...(entry.line.titleForPrice
+          ...(!entry.line.plainLabel && entry.line.titleForPrice
             ? { title: entry.line.titleForPrice(next) }
             : {}),
         });
+        syncPlainLabels(
+          drawingPrimitiveRef.current,
+          overlaysRef.current,
+          isLightRef.current,
+        );
       }
     }
 
@@ -1347,6 +1457,7 @@ export function PriceChart({
         const drag = draggingRef.current;
         if (drag) {
           draggingRef.current = null;
+          clearHoldTimer(drag);
           clearPreview();
           releasePointer(event.pointerId);
           container!.style.cursor = "";
@@ -1355,9 +1466,14 @@ export function PriceChart({
             entry.price = drag.originalPrice;
             entry.api.applyOptions({
               price: drag.originalPrice,
-              title: entry.line.title,
+              title: entry.line.plainLabel ? "" : entry.line.title,
             });
           }
+          syncPlainLabels(
+            drawingPrimitiveRef.current,
+            overlaysRef.current,
+            isLightRef.current,
+          );
         }
         return;
       }
@@ -1440,6 +1556,7 @@ export function PriceChart({
         return;
       }
       draggingRef.current = null;
+      clearHoldTimer(drag);
       container!.style.cursor = "";
       clearPreview();
       releasePointer(event.pointerId);
@@ -1462,6 +1579,9 @@ export function PriceChart({
       }
 
       if (!drag.moved) {
+        if (drag.longPressed) {
+          return;
+        }
         if (entry?.line.tappable && entry.line.meta) {
           onLineTapRef.current?.(entry.line.meta);
         } else if (entry?.line.removable && entry.line.meta) {
@@ -1485,9 +1605,25 @@ export function PriceChart({
           entry.price = drag.originalPrice;
           entry.api.applyOptions({
             price: drag.originalPrice,
-            title: entry.line.title,
+            title: entry.line.plainLabel ? "" : entry.line.title,
           });
+          syncPlainLabels(
+            drawingPrimitiveRef.current,
+            overlaysRef.current,
+            isLightRef.current,
+          );
         }
+      }
+    }
+
+    function handleContextMenu(event: MouseEvent) {
+      const drag = draggingRef.current;
+      if (!drag) {
+        return;
+      }
+      const entry = overlaysRef.current.get(drag.key);
+      if (drag.longPressed || entry?.line.holdToDrag) {
+        event.preventDefault();
       }
     }
 
@@ -1499,13 +1635,19 @@ export function PriceChart({
       capture: true,
       passive: false,
     });
+    container.addEventListener("contextmenu", handleContextMenu, true);
 
     return () => {
+      const activeDrag = draggingRef.current;
+      if (activeDrag?.holdTimer != null) {
+        window.clearTimeout(activeDrag.holdTimer);
+      }
       container.removeEventListener("pointerdown", handlePointerDown, true);
       container.removeEventListener("pointermove", handlePointerMove, true);
       container.removeEventListener("pointerup", finishDrag, true);
       container.removeEventListener("pointercancel", finishDrag, true);
       container.removeEventListener("touchstart", handleTouchStart, true);
+      container.removeEventListener("contextmenu", handleContextMenu, true);
       draggingRef.current = null;
       drawingDragRef.current = null;
       previewLineRef.current = null;
@@ -1514,6 +1656,7 @@ export function PriceChart({
       bidLineRef.current = null;
       askLineRef.current = null;
       drawingPrimitiveRef.current = null;
+      gridPrimitiveRef.current = null;
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
@@ -1616,17 +1759,23 @@ export function PriceChart({
     overlaysRef.current.clear();
 
     for (const line of lines) {
+      const plain = Boolean(line.plainLabel);
       const api = series.createPriceLine({
         price: line.price,
         color: line.color,
         lineWidth: line.width ?? 1,
         lineStyle: line.dotted ? LineStyle.Dotted : LineStyle.Solid,
-        axisLabelVisible: true,
-        title: line.title,
+        axisLabelVisible: !plain,
+        title: plain ? "" : line.title,
       });
       overlaysRef.current.set(line.key, { line, api, price: line.price });
     }
+    syncPlainLabels(drawingPrimitiveRef.current, overlaysRef.current, isLight);
   }, [lines, isLight, chartVersion]);
+
+  useEffect(() => {
+    syncPlainLabels(drawingPrimitiveRef.current, overlaysRef.current, isLight);
+  });
 
   useEffect(() => {
     const chart = chartRef.current;

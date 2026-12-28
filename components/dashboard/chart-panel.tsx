@@ -14,7 +14,12 @@ import {
 import { toast } from "sonner";
 
 import { ChartSkeleton } from "@/components/charts/chart-skeleton";
-import type { ChartLine, ChartLineMeta } from "@/components/charts/price-chart";
+import type {
+  ChartLine,
+  ChartLineLabel,
+  ChartLineLabelTone,
+  ChartLineMeta,
+} from "@/components/charts/price-chart";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { InstrumentIcon } from "@/components/instrument-icon";
 import { Badge } from "@/components/ui/badge";
@@ -73,6 +78,7 @@ import {
 } from "@/lib/trading/market-draft";
 import {
   clearPositionProtectionPlacement,
+  openPositionProtectionLinePrompt,
   openPositionProtectionMenu,
   setPositionProtectionPlacementPrice,
   usePositionProtection,
@@ -83,11 +89,7 @@ import type {
   Quotes,
 } from "@/lib/services/types";
 import { getInstrument, type Instrument } from "@/lib/mock/markets";
-import {
-  pipDistanceForSide,
-  positionPnl,
-  quoteToUsd,
-} from "@/lib/trading/calc";
+import { positionPnl, quoteToUsd } from "@/lib/trading/calc";
 import {
   isStopLimitType,
   pendingOrderLabel,
@@ -101,8 +103,8 @@ import {
 import type { Position } from "@/lib/trading/types";
 import {
   cn,
-  formatMoney,
   formatPrice,
+  formatSignedMoney,
   formatSignedPercent,
 } from "@/lib/utils";
 import { DrawingMenu } from "./drawing-menu";
@@ -241,7 +243,7 @@ export function TimeframeSelector({
             className={cn(
               "h-6 w-9 shrink-0 rounded-md font-mono text-[11px] transition-colors",
               active
-                ? "bg-accent text-foreground"
+                ? "bg-accent font-bold text-foreground"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -371,27 +373,24 @@ const fieldLabels: Record<string, string> = {
   limitPrice: "Pending limit",
 };
 
-function formatSignedPips(pips: number): string {
-  if (!Number.isFinite(pips)) {
-    return "0";
-  }
-  const abs = Math.abs(pips);
-  const digits = abs >= 10 || Number.isInteger(abs) ? 0 : 1;
-  const text = abs.toFixed(digits);
-  if (pips > 0) {
-    return `+${text}`;
-  }
-  if (pips < 0) {
-    return `-${text}`;
-  }
-  return "0";
-}
-
-function formatSignedUsd(value: number): string {
-  if (Math.abs(value) < 0.005) {
-    return formatMoney(0);
-  }
-  return `${value > 0 ? "+" : "-"}${formatMoney(Math.abs(value))}`;
+function protectionLineLabel(
+  position: Position,
+  field: "stopLoss" | "takeProfit",
+  price: number,
+  instrument: Instrument,
+  quotes: Quotes,
+): ChartLineLabel {
+  const pnl = positionPnl(
+    position,
+    price,
+    instrument.contractSize,
+    quoteToUsd(instrument, quotes),
+  );
+  const prefix = field === "takeProfit" ? "TP" : "SL";
+  return {
+    text: `${prefix} ${formatSignedMoney(pnl)}`,
+    tone: "line",
+  };
 }
 
 function protectionLineTitle(
@@ -401,20 +400,35 @@ function protectionLineTitle(
   instrument: Instrument,
   quotes: Quotes,
 ): string {
-  const pips = pipDistanceForSide(
-    position.side,
-    position.openPrice,
-    price,
-    instrument.pipSize,
-  );
-  const pnl = positionPnl(
-    position,
-    price,
-    instrument.contractSize,
-    quoteToUsd(instrument, quotes),
-  );
-  const prefix = field === "takeProfit" ? "TP" : "SL";
-  return `${prefix} ${formatSignedPips(pips)} pips · ${formatSignedUsd(pnl)}`;
+  return protectionLineLabel(position, field, price, instrument, quotes).text;
+}
+
+function positionEntryLabel(
+  position: Position,
+  lotsLabel: string,
+  quotes: Quotes,
+): ChartLineLabel {
+  const quote = quotes[position.symbol];
+  const instrument = getInstrument(position.symbol);
+  const price = quote
+    ? position.side === "buy"
+      ? quote.bid
+      : quote.ask
+    : position.openPrice;
+  const pnl = quote
+    ? positionPnl(
+        position,
+        price,
+        instrument.contractSize,
+        quoteToUsd(instrument, quotes),
+      )
+    : 0;
+  const tone: ChartLineLabelTone =
+    Math.abs(pnl) < 0.005 ? "neutral" : pnl > 0 ? "profit" : "loss";
+  return {
+    text: `${position.side === "buy" ? "BUY" : "SELL"} ${lotsLabel} · ${formatSignedMoney(pnl)}`,
+    tone,
+  };
 }
 
 export function ChartPanel({
@@ -622,6 +636,9 @@ export function ChartPanel({
         title: `${buy ? "BUY" : "SELL"} ${lots}`,
         dotted: true,
         tappable: true,
+        plainLabel: true,
+        labelForPrice: () =>
+          positionEntryLabel(position, lots, quotesRef.current),
         meta: {
           kind: "positionEntry",
           id: position.id,
@@ -646,8 +663,9 @@ export function ChartPanel({
             instrument,
             currentQuotes,
           ),
-          titleForPrice: (nextPrice) =>
-            protectionLineTitle(
+          plainLabel: true,
+          labelForPrice: (nextPrice) =>
+            protectionLineLabel(
               position,
               "stopLoss",
               nextPrice,
@@ -655,7 +673,9 @@ export function ChartPanel({
               quotesRef.current,
             ),
           dotted: true,
-          draggable: true,
+          draggable: false,
+          holdToDrag: true,
+          tappable: true,
           removable: true,
           meta: { kind: "position", id: position.id, field: "stopLoss" },
         });
@@ -675,8 +695,9 @@ export function ChartPanel({
             instrument,
             currentQuotes,
           ),
-          titleForPrice: (nextPrice) =>
-            protectionLineTitle(
+          plainLabel: true,
+          labelForPrice: (nextPrice) =>
+            protectionLineLabel(
               position,
               "takeProfit",
               nextPrice,
@@ -684,7 +705,9 @@ export function ChartPanel({
               quotesRef.current,
             ),
           dotted: true,
-          draggable: true,
+          draggable: false,
+          holdToDrag: true,
+          tappable: true,
           removable: true,
           meta: { kind: "position", id: position.id, field: "takeProfit" },
         });
@@ -711,8 +734,9 @@ export function ChartPanel({
             instrument,
             currentQuotes,
           ),
-          titleForPrice: (nextPrice) =>
-            protectionLineTitle(
+          plainLabel: true,
+          labelForPrice: (nextPrice) =>
+            protectionLineLabel(
               target,
               field,
               nextPrice,
@@ -874,6 +898,8 @@ export function ChartPanel({
   function handleLineTap(meta: ChartLineMeta) {
     if (meta.kind === "positionEntry") {
       openPositionProtectionMenu(meta.id);
+    } else if (meta.kind === "position") {
+      openPositionProtectionLinePrompt(meta.id, meta.field);
     }
   }
 

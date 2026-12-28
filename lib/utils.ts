@@ -28,6 +28,13 @@ export function formatMoney(value: number, fractionDigits = 2): string {
   }).format(value);
 }
 
+export function formatSignedMoney(value: number, fractionDigits = 2): string {
+  if (Math.abs(value) < 0.005) {
+    return formatMoney(0, fractionDigits);
+  }
+  return `${value > 0 ? "+" : "-"}${formatMoney(Math.abs(value), fractionDigits)}`;
+}
+
 export function formatSignedPercent(value: number, fractionDigits = 2): string {
   const sign = value > 0 ? "+" : "";
   return `${sign}${value.toFixed(fractionDigits)}%`;

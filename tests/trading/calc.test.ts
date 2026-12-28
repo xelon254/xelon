@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  floatingPnlTotal,
   pipDistanceForSide,
   starterProtectionPrice,
 } from "../../lib/trading/calc";
+import type { Quotes } from "../../lib/services/types";
+import type { Position } from "../../lib/trading/types";
 
 describe("pipDistanceForSide", () => {
   it("signs pips in the trade's direction", () => {
@@ -51,5 +54,51 @@ describe("starterProtectionPrice", () => {
     expect(
       starterProtectionPrice(position, "takeProfit", 0.0001, 5, 1.12345),
     ).toBe(1.12345);
+  });
+});
+
+describe("floatingPnlTotal", () => {
+  const quote = (symbol: string, bid: number, ask: number) => ({
+    symbol,
+    bid,
+    ask,
+    spread: ask - bid,
+    changePct: 0,
+    precision: 5,
+  });
+  const quotes: Quotes = {
+    EURUSD: quote("EURUSD", 1.105, 1.1052),
+    USDJPY: quote("USDJPY", 151, 151.02),
+  };
+  const position = (overrides: Partial<Position>): Position => ({
+    id: "p",
+    symbol: "EURUSD",
+    side: "buy",
+    lots: 0.1,
+    openPrice: 1.1,
+    openedAt: 0,
+    ...overrides,
+  });
+
+  it("sums floating profit and loss across positions", () => {
+    const positions = [
+      position({ id: "buy", openPrice: 1.1 }),
+      position({ id: "sell", side: "sell", openPrice: 1.105 }),
+    ];
+    expect(floatingPnlTotal(positions, quotes)).toBeCloseTo(48);
+  });
+
+  it("converts quote currency profit to USD", () => {
+    const total = floatingPnlTotal(
+      [position({ symbol: "USDJPY", lots: 0.01, openPrice: 150 })],
+      quotes,
+    );
+    expect(total).toBeCloseTo(100000 * 0.01 * 1 / 151);
+  });
+
+  it("skips positions without a quote", () => {
+    expect(
+      floatingPnlTotal([position({ symbol: "MISSING" })], quotes),
+    ).toBe(0);
   });
 });

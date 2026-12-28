@@ -1,4 +1,5 @@
-import type { Instrument } from "@/lib/mock/markets";
+import type { Instrument } from "../mock/markets";
+import { getInstrument } from "../mock/markets";
 import type { Quotes } from "@/lib/services/types";
 import type { Position, TradeSide } from "./types";
 
@@ -67,6 +68,30 @@ export function positionPnl(
     contractSize *
     usdRate
   );
+}
+
+/** Sum of floating P/L across all open positions in USD. */
+export function floatingPnlTotal(
+  positions: readonly Position[],
+  quotes: Quotes,
+): number {
+  return positions.reduce((total, position) => {
+    const quote = quotes[position.symbol];
+    if (!quote) {
+      return total;
+    }
+    const instrument = getInstrument(position.symbol);
+    const price = position.side === "buy" ? quote.bid : quote.ask;
+    return (
+      total +
+      positionPnl(
+        position,
+        price,
+        instrument.contractSize,
+        quoteToUsd(instrument, quotes),
+      )
+    );
+  }, 0);
 }
 
 /** Signed pip move in the trade's direction (positive when in profit). */

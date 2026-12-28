@@ -4,8 +4,10 @@ import { useMemo, useState } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
+  CandlestickChart,
   ChevronDown,
   Minus,
+  Target,
   Wallet,
   X,
 } from "lucide-react";
@@ -22,6 +24,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -31,11 +41,20 @@ import { useAccount } from "@/lib/hooks/use-account";
 import { useExecution } from "@/lib/hooks/use-execution";
 import { useMarketData } from "@/lib/hooks/use-market-data";
 import { getInstrument } from "@/lib/mock/markets";
-import { positionPnl, quoteToUsd } from "@/lib/trading/calc";
+import {
+  floatingPnlTotal,
+  positionPnl,
+  quoteToUsd,
+} from "@/lib/trading/calc";
 import { openPositionProtectionMenu } from "@/lib/trading/position-protection";
 import type { Quotes } from "@/lib/services/types";
 import type { Position } from "@/lib/trading/types";
-import { cn, formatMoney, formatPrice } from "@/lib/utils";
+import {
+  cn,
+  formatMoney,
+  formatPrice,
+  formatSignedMoney,
+} from "@/lib/utils";
 
 type BulkAction = "all" | "winning" | "losing";
 
@@ -66,11 +85,11 @@ function pnlFor(position: Position, quotes: Quotes): number {
 function PositionRow({
   position,
   onClose,
-  onModify,
+  onSelect,
 }: {
   position: Position;
   onClose: (position: Position) => void;
-  onModify: (position: Position) => void;
+  onSelect: (position: Position) => void;
 }) {
   const { quotes } = useMarketData();
   const instrument = getInstrument(position.symbol);
@@ -115,16 +134,16 @@ function PositionRow({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`Modify ${position.symbol} ${position.side} position`}
-      title="Tap to set take profit or stop loss"
-      onClick={() => onModify(position)}
+      aria-label={`Actions for ${position.symbol} ${position.side} position`}
+      title="Tap to open chart or modify TP/SL"
+      onClick={() => onSelect(position)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) {
           return;
         }
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          onModify(position);
+          onSelect(position);
         }
       }}
       className={cn(
@@ -227,21 +246,49 @@ export function OpenPositions({
   onOpenTrade,
   activeSymbol,
   onSelectSymbol,
+  onOpenChart,
+  onDismissPanel,
 }: {
   onOpenTrade?: () => void;
   activeSymbol?: string;
   onSelectSymbol?: (symbol: string) => void;
+  onOpenChart?: (symbol: string) => void;
+  onDismissPanel?: () => void;
 } = {}) {
   const { quotes } = useMarketData();
   const { positions } = useAccount();
   const { closePosition } = useExecution();
   const [closing, setClosing] = useState<Position | null>(null);
   const [bulk, setBulk] = useState<BulkAction | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const selected = selectedId
+    ? positions.find((position) => position.id === selectedId) ?? null
+    : null;
+  const selectedInstrument = selected ? getInstrument(selected.symbol) : null;
+  const floatingTotal = useMemo(
+    () => floatingPnlTotal(positions, quotes),
+    [positions, quotes],
+  );
+  const floatingNeutral = Math.abs(floatingTotal) < 0.005;
+
+  function handleOpenChart(position: Position) {
+    setSelectedId(null);
+    if (onOpenChart) {
+      onOpenChart(position.symbol);
+      return;
+    }
+    if (activeSymbol !== position.symbol) {
+      onSelectSymbol?.(position.symbol);
+    }
+  }
 
   function handleModify(position: Position) {
-    if (onSelectSymbol && activeSymbol && activeSymbol !== position.symbol) {
-      onSelectSymbol(position.symbol);
+    setSelectedId(null);
+    if (activeSymbol && activeSymbol !== position.symbol) {
+      onSelectSymbol?.(position.symbol);
     }
+    onDismissPanel?.();
     openPositionProtectionMenu(position.id);
   }
 
@@ -326,7 +373,24 @@ export function OpenPositions({
     <Card className="flex h-full flex-col overflow-hidden">
       <CardHeader className="flex-row items-start justify-between space-y-0 pb-4">
         <div className="space-y-1">
-          <CardTitle>Open positions</CardTitle>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <CardTitle>Open positions</CardTitle>
+            {positions.length > 0 ? (
+              <span
+                aria-label="Floating profit or loss"
+                className={cn(
+                  "font-mono text-[13px] font-bold tabular-nums",
+                  floatingNeutral
+                    ? "text-muted-foreground"
+                    : floatingTotal > 0
+                      ? "text-profit"
+                      : "text-loss",
+                )}
+              >
+                {formatSignedMoney(floatingNeutral ? 0 : floatingTotal)}
+              </span>
+            ) : null}
+          </div>
           <p className="text-xs text-muted-foreground">
             {positions.length} open · live P/L
           </p>
@@ -385,12 +449,82 @@ export function OpenPositions({
                 key={position.id}
                 position={position}
                 onClose={setClosing}
-                onModify={handleModify}
+                onSelect={(target) => setSelectedId(target.id)}
               />
             ))}
           </div>
         )}
       </CardContent>
+
+      <Dialog
+        open={Boolean(selected && selectedInstrument)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedId(null);
+          }
+        }}
+      >
+        <DialogContent>
+          {selected && selectedInstrument ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Open chart for {selected.symbol}?</DialogTitle>
+                <DialogDescription>
+                  {selected.side === "buy" ? "Buy" : "Sell"}{" "}
+                  {selected.lots.toFixed(2)} lots at{" "}
+                  {formatPrice(selected.openPrice, selectedInstrument.precision)}.
+                  Open its chart or modify the stop loss and take profit.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="mt-4 space-y-2">
+                <Button
+                  type="button"
+                  className="h-auto w-full justify-start gap-3 px-3.5 py-3 text-left"
+                  onClick={() => handleOpenChart(selected)}
+                >
+                  <CandlestickChart
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-bold">
+                      Open chart
+                    </span>
+                    <span className="mt-0.5 block text-[11px] font-normal opacity-80">
+                      Show {selected.symbol} on the trading chart
+                    </span>
+                  </span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-auto w-full justify-start gap-3 px-3.5 py-3 text-left"
+                  onClick={() => handleModify(selected)}
+                >
+                  <Target className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-bold">
+                      Modify TP/SL
+                    </span>
+                    <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
+                      Set take profit or stop loss on the chart
+                    </span>
+                  </span>
+                </Button>
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSelectedId(null)}
+                >
+                  Cancel
+                </Button>
+              </DialogFooter>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(closing)}

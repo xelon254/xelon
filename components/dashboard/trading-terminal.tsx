@@ -42,7 +42,14 @@ import type {
 } from "@/lib/trading/drawings";
 import type { IndicatorPrefs } from "@/lib/trading/indicators";
 import type { ClosedPosition, TradeSide } from "@/lib/trading/types";
-import { cn, formatMoney, formatPrice, formatSignedPercent } from "@/lib/utils";
+import { floatingPnlTotal } from "@/lib/trading/calc";
+import {
+  cn,
+  formatMoney,
+  formatPrice,
+  formatSignedMoney,
+  formatSignedPercent,
+} from "@/lib/utils";
 import {
   ChartPanel,
   PaletteMenu,
@@ -86,30 +93,50 @@ function DockButton({
   icon: Icon,
   label,
   badge,
+  floating,
 }: {
   active: boolean;
   onClick: () => void;
   icon: LucideIcon;
   label: string;
   badge?: number;
+  floating?: number | null;
 }) {
+  const floatingNeutral =
+    floating != null && Math.abs(floating) < 0.005;
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-bold transition-colors",
+        "inline-flex h-11 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-3 text-[12px] font-bold transition-colors",
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
       )}
     >
-      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-      {label}
-      {badge ? (
-        <span className="rounded-full bg-primary/15 px-1.5 font-mono text-[9px] leading-4 text-brand">
-          {badge}
+      <span className="inline-flex items-center gap-1.5 leading-none">
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+        {label}
+        {badge ? (
+          <span className="rounded-full bg-primary/15 px-1.5 font-mono text-[9px] leading-4 text-brand">
+            {badge}
+          </span>
+        ) : null}
+      </span>
+      {floating != null ? (
+        <span
+          className={cn(
+            "font-mono text-[10px] font-bold leading-none tabular-nums",
+            floatingNeutral
+              ? "text-muted-foreground"
+              : floating > 0
+                ? "text-profit"
+                : "text-loss",
+          )}
+        >
+          {formatSignedMoney(floatingNeutral ? 0 : floating)}
         </span>
       ) : null}
     </button>
@@ -257,6 +284,10 @@ export function TradingTerminal({
   const positive = quote.changePct >= 0;
   const ChangeIcon = positive ? ArrowUpRight : ArrowDownRight;
   const tradeCount = positions.length + pendingOrders.length;
+  const floatingTotal = useMemo(
+    () => floatingPnlTotal(positions, quotes),
+    [positions, quotes],
+  );
 
   useEffect(() => {
     try {
@@ -734,6 +765,11 @@ export function TradingTerminal({
                   onOpenTrade={focusLots}
                   activeSymbol={symbol}
                   onSelectSymbol={onSelectSymbol}
+                  onOpenChart={(nextSymbol) => {
+                    onSelectSymbol(nextSymbol);
+                    setPanel(null);
+                  }}
+                  onDismissPanel={() => setPanel(null)}
                 />
                 <PendingOrders />
               </div>
@@ -756,6 +792,7 @@ export function TradingTerminal({
             icon={Wallet}
             label="Open trades"
             badge={tradeCount}
+            floating={positions.length > 0 ? floatingTotal : null}
           />
           <DockButton
             active={panel === "history"}

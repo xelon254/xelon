@@ -28,6 +28,13 @@ export type DrawingBounds = {
   height: number;
 };
 
+export type PlainLineLabel = {
+  key: string;
+  price: number;
+  text: string;
+  color: string;
+};
+
 type ScreenPoint = {
   x: number;
   y: number;
@@ -38,6 +45,8 @@ type PriceSeries = Pick<ISeriesApi<"Candlestick">, "priceToCoordinate">;
 
 const NOTE_FONT =
   '700 11px "GeistSans", "GeistSans Fallback", ui-sans-serif, system-ui, sans-serif';
+const LINE_LABEL_FONT =
+  '700 9px "GeistSans", "GeistSans Fallback", ui-sans-serif, system-ui, sans-serif';
 const NOTE_LINE_HEIGHT = 15;
 const NOTE_PAD_X = 8;
 const NOTE_PAD_Y = 6;
@@ -664,6 +673,7 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
   };
   private preview: ChartDrawing | null = null;
   private liveDrawing: ChartDrawing | null = null;
+  private plainLabels: readonly PlainLineLabel[] = [];
   private readonly renderer: IPrimitivePaneRenderer = {
     draw: (target) => this.draw(target),
   };
@@ -711,6 +721,25 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.();
   }
 
+  setPlainLabels(labels: readonly PlainLineLabel[]): void {
+    if (
+      labels.length === this.plainLabels.length &&
+      labels.every((label, index) => {
+        const current = this.plainLabels[index];
+        return (
+          current.key === label.key &&
+          current.price === label.price &&
+          current.text === label.text &&
+          current.color === label.color
+        );
+      })
+    ) {
+      return;
+    }
+    this.plainLabels = labels;
+    this.requestUpdate?.();
+  }
+
   private boundsFor(mediaWidth: number, mediaHeight: number): DrawingBounds {
     const chart = this.chart;
     if (!chart) {
@@ -738,7 +767,7 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
             drawing.id === live.id ? live : drawing,
           )
         : this.state.drawings;
-      if (drawings.length === 0 && !this.preview) {
+      if (drawings.length === 0 && !this.preview && this.plainLabels.length === 0) {
         return;
       }
 
@@ -770,8 +799,33 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
       if (selected) {
         this.drawHandles(ctx, chart, series, bounds, selected);
       }
+      this.drawPlainLabels(ctx, series, bounds);
       ctx.restore();
     });
+  }
+
+  private drawPlainLabels(
+    ctx: CanvasRenderingContext2D,
+    series: ISeriesApi<"Candlestick">,
+    bounds: DrawingBounds,
+  ): void {
+    if (this.plainLabels.length === 0) {
+      return;
+    }
+    ctx.save();
+    ctx.font = LINE_LABEL_FONT;
+    ctx.textAlign = "right";
+    for (const label of this.plainLabels) {
+      const y = series.priceToCoordinate(label.price);
+      if (y === null || y < -24 || y > bounds.height + 24) {
+        continue;
+      }
+      const aboveLine = y - 4 >= 10;
+      ctx.textBaseline = aboveLine ? "bottom" : "top";
+      ctx.fillStyle = label.color;
+      ctx.fillText(label.text, bounds.width - 6, aboveLine ? y - 4 : y + 4);
+    }
+    ctx.restore();
   }
 
   private drawDrawing(

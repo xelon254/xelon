@@ -11,13 +11,20 @@ export type PositionProtectionPlacement = {
   price: number;
 };
 
+export type PositionProtectionPrompt = {
+  positionId: string;
+  field: PositionProtectionField;
+};
+
 export type PositionProtectionState = {
   targetPositionId: string | null;
+  prompt: PositionProtectionPrompt | null;
   placement: PositionProtectionPlacement | null;
 };
 
 const INITIAL_STATE: PositionProtectionState = {
   targetPositionId: null,
+  prompt: null,
   placement: null,
 };
 
@@ -51,10 +58,10 @@ export function getPositionProtectionSnapshot(): PositionProtectionState {
 
 /** Opens the take-profit / stop-loss chooser for a position. */
 export function openPositionProtectionMenu(positionId: string): void {
-  if (state.targetPositionId === positionId) {
+  if (state.targetPositionId === positionId && state.prompt === null) {
     return;
   }
-  state = { ...state, targetPositionId: positionId };
+  state = { ...state, targetPositionId: positionId, prompt: null };
   emit();
 }
 
@@ -66,11 +73,39 @@ export function closePositionProtectionMenu(): void {
   emit();
 }
 
+/** Asks for confirmation before unlocking an existing TP/SL line for dragging. */
+export function openPositionProtectionLinePrompt(
+  positionId: string,
+  field: PositionProtectionField,
+): void {
+  if (
+    state.prompt?.positionId === positionId &&
+    state.prompt.field === field &&
+    state.targetPositionId === null
+  ) {
+    return;
+  }
+  state = {
+    ...state,
+    targetPositionId: null,
+    prompt: { positionId, field },
+  };
+  emit();
+}
+
+export function closePositionProtectionLinePrompt(): void {
+  if (state.prompt === null) {
+    return;
+  }
+  state = { ...state, prompt: null };
+  emit();
+}
+
 /** Starts the draggable starter line after the user picks TP or SL. */
 export function startPositionProtectionPlacement(
   placement: PositionProtectionPlacement,
 ): void {
-  state = { targetPositionId: null, placement };
+  state = { targetPositionId: null, prompt: null, placement };
   emit();
 }
 
