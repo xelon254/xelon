@@ -7,6 +7,7 @@ import {
   ArrowUpFromLine,
   Banknote,
   Clock3,
+  Coins,
   CreditCard,
   IdCard,
   LoaderCircle,
@@ -416,8 +417,10 @@ export function WalletView() {
         ) : (
           <ul className="divide-y divide-line/60">
             {transactions.map((item) => {
-              const Icon =
-                methodIcons[item.method as keyof typeof methodIcons] ?? Banknote;
+              const Icon = item.method.startsWith("Crypto")
+                ? Coins
+                : methodIcons[item.method as keyof typeof methodIcons] ??
+                  Banknote;
               const positive = item.type === "deposit";
               return (
                 <li

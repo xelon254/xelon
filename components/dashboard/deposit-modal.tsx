@@ -8,6 +8,7 @@ import {
   Banknote,
   CheckCircle2,
   Clock3,
+  Coins,
   CreditCard,
   IdCard,
   LoaderCircle,
@@ -19,6 +20,8 @@ import { toast } from "sonner";
 
 import { submitManualDeposit } from "@/app/actions/manual-deposit";
 import { checkDepositStatus } from "@/app/actions/mpesa";
+import { getCryptoDepositOptions } from "@/app/actions/nowpayments";
+import { CryptoCheckout } from "@/components/dashboard/crypto-checkout";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -39,6 +42,7 @@ import {
   usdFromKes,
 } from "@/lib/currency";
 import { normalizeKenyanPhone } from "@/lib/payments/phone";
+import type { CryptoDepositOptions } from "@/lib/payments/nowpayments/currencies";
 import { useAccount } from "@/lib/hooks/use-account";
 import type { DepositStatusResult } from "@/lib/services/types";
 import {
@@ -49,8 +53,27 @@ import {
 } from "@/lib/utils";
 
 type DepositTab = "deposit" | "withdraw";
-type Stage = "form" | "confirm" | "processing" | "waiting" | "sent" | "requested";
-type LiveFlow = "instant" | "manual";
+type Stage =
+  | "form"
+  | "confirm"
+  | "processing"
+  | "waiting"
+  | "crypto"
+  | "sent"
+  | "requested";
+type LiveFlow = "instant" | "manual" | "crypto";
+
+type CryptoCheckoutState = {
+  paymentId: string;
+  payAddress: string;
+  payAmount: string;
+  payCurrency: string;
+  priceUsd: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 type PaymentMethod = {
   id: string;
@@ -117,6 +140,12 @@ export function DepositModal({
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>("form");
   const [liveFlow, setLiveFlow] = useState<LiveFlow>("instant");
+  const [cryptoOptions, setCryptoOptions] =
+    useState<CryptoDepositOptions | null>(null);
+  const [cryptoOptionsLoading, setCryptoOptionsLoading] = useState(false);
+  const [cryptoCurrency, setCryptoCurrency] = useState("");
+  const [cryptoCheckout, setCryptoCheckout] =
+    useState<CryptoCheckoutState | null>(null);
   const [receipt, setReceipt] = useState("");
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
@@ -141,6 +170,8 @@ export function DepositModal({
       setError(null);
       setPhoneError(null);
       setLiveFlow("instant");
+      setCryptoCheckout(null);
+      setCryptoCurrency("");
       setReceipt("");
       setReceiptError(null);
       setManualSubmitting(false);
@@ -154,31 +185,91 @@ export function DepositModal({
     }
   }, [open, defaultTab, mode]);
 
+  useEffect(() => {
+    if (!open || mode !== "live") {
+      return;
+    }
+    let cancelled = false;
+    setCryptoOptionsLoading(true);
+    void getCryptoDepositOptions()
+      .then((options) => {
+        if (cancelled) return;
+        setCryptoOptions(options);
+        setCryptoCurrency((current) => {
+          if (
+            options.enabled &&
+            options.currencies.some((item) => item.code === current)
+          ) {
+            return current;
+          }
+          return options.enabled ? (options.currencies[0]?.code ?? "") : "";
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCryptoOptions(null);
+        setCryptoCurrency("");
+      })
+      .finally(() => {
+        if (!cancelled) setCryptoOptionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, mode]);
+
   const liveDeposit = mode === "live" && tab === "deposit";
   const liveWithdraw = mode === "live" && tab === "withdraw";
   const kycBlocked = liveWithdraw && kycStatus !== "approved";
+  const liveCrypto = liveDeposit && liveFlow === "crypto";
   const manualDeposit = liveDeposit && liveFlow === "manual";
+  const cryptoAvailable = cryptoOptions?.enabled === true;
   const methods = liveDeposit ? liveMethods : demoMethods;
+  const cryptoMin = cryptoOptions?.minUsd ?? 5;
+  const cryptoMax = cryptoOptions?.maxUsd ?? 10000;
+  const selectedCrypto =
+    cryptoOptions?.currencies.find((item) => item.code === cryptoCurrency) ??
+    null;
 
   const amountValue = Number.parseFloat(amount);
-  const depositMin = liveDeposit ? LIVE_MIN_KES : MIN_DEPOSIT_USD;
-  const amountCap = liveDeposit ? MAX_DEPOSIT_KES : DEMO_MAX_AMOUNT;
-  const validAmount =
+  const depositMin = liveCrypto
+    ? cryptoMin
+    : liveDeposit
+      ? LIVE_MIN_KES
+      : MIN_DEPOSIT_USD;
+  const amountCap = liveCrypto
+    ? cryptoMax
+    : liveDeposit
+      ? MAX_DEPOSIT_KES
+      : DEMO_MAX_AMOUNT;
+  const cryptoAmountValid =
+    /^\d+(?:\.\d{1,2})?$/.test(amount.trim()) &&
     Number.isFinite(amountValue) &&
-    (tab === "deposit"
-      ? amountValue >= depositMin &&
-        amountValue <= amountCap &&
-        (!liveDeposit || Number.isInteger(amountValue))
-      : amountValue > 0 && amountValue <= amountCap);
+    amountValue >= cryptoMin &&
+    amountValue <= cryptoMax;
+  const validAmount = liveCrypto
+    ? cryptoAmountValid
+    : Number.isFinite(amountValue) &&
+      (tab === "deposit"
+        ? amountValue >= depositMin &&
+          amountValue <= amountCap &&
+          (!liveDeposit || Number.isInteger(amountValue))
+        : amountValue > 0 && amountValue <= amountCap);
 
   const methodLabel =
-    tab === "deposit" && liveDeposit
-      ? (manualDeposit ? "M-Pesa Till (manual)" : "M-Pesa STK Push")
-      : methods.find((item) => item.id === method)?.label ?? "Bank transfer";
+    tab === "deposit" && liveCrypto
+      ? `Crypto (${selectedCrypto?.label ?? "Crypto"})`
+      : tab === "deposit" && liveDeposit
+        ? manualDeposit
+          ? "M-Pesa Till (manual)"
+          : "M-Pesa STK Push"
+        : methods.find((item) => item.id === method)?.label ?? "Bank transfer";
   const displayAmount = validAmount
-    ? liveDeposit
-      ? formatKes(amountValue)
-      : formatMoney(amountValue)
+    ? liveCrypto
+      ? formatMoney(amountValue)
+      : liveDeposit
+        ? formatKes(amountValue)
+        : formatMoney(amountValue)
     : "";
 
   function reset(nextTab: DepositTab) {
@@ -187,6 +278,8 @@ export function DepositModal({
     setError(null);
     setPhoneError(null);
     setLiveFlow("instant");
+    setCryptoCheckout(null);
+    setCryptoCurrency("");
     setReceipt("");
     setReceiptError(null);
     setSentSummary(null);
@@ -197,6 +290,31 @@ export function DepositModal({
     setMethod(live ? "mpesa" : "card");
     setPhone("");
     pollToken.current += 1;
+  }
+
+  function selectLiveFlow(next: "instant" | "manual" | "crypto") {
+    if (next === "crypto" && !cryptoAvailable) {
+      return;
+    }
+    const wasCrypto = liveFlow === "crypto";
+    setLiveFlow(next);
+    setStage("form");
+    setError(null);
+    setPhoneError(null);
+    setReceiptError(null);
+    setCryptoCheckout(null);
+    pollToken.current += 1;
+    if (next === "crypto") {
+      const min = cryptoOptions?.minUsd ?? 5;
+      const max = cryptoOptions?.maxUsd ?? 10000;
+      setAmount(String(Math.min(Math.max(50, min), max)));
+      if (!cryptoCurrency) {
+        const first = cryptoOptions?.currencies[0]?.code ?? "";
+        if (first) setCryptoCurrency(first);
+      }
+    } else if (wasCrypto) {
+      setAmount(String(minKesDeposit()));
+    }
   }
 
   function handleSubmit() {
@@ -214,7 +332,11 @@ export function DepositModal({
     }
 
     if (!validAmount) {
-      if (tab === "deposit") {
+      if (liveCrypto) {
+        setError(
+          `Enter a USD amount from $${cryptoMin} to $${cryptoMax} (up to 2 decimal places).`,
+        );
+      } else if (tab === "deposit") {
         setError(
           liveDeposit
             ? `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(MAX_DEPOSIT_KES)}. Minimum deposit is $${MIN_DEPOSIT_USD}.`
@@ -225,7 +347,20 @@ export function DepositModal({
       }
       return;
     }
-    if ((liveDeposit || liveWithdraw) && !normalizeKenyanPhone(phone)) {
+    if (liveCrypto) {
+      if (!cryptoAvailable) {
+        setError("Crypto deposits are not available right now.");
+        return;
+      }
+      if (!cryptoCurrency || !selectedCrypto) {
+        setError("Choose a crypto asset.");
+        return;
+      }
+    }
+    if (
+      ((liveDeposit && !liveCrypto) || liveWithdraw) &&
+      !normalizeKenyanPhone(phone)
+    ) {
       setPhoneError("Enter a valid Safaricom number, e.g. 0712 345 678.");
       return;
     }
@@ -288,6 +423,10 @@ export function DepositModal({
   }
 
   async function process() {
+    if (liveCrypto) {
+      await processCryptoDeposit();
+      return;
+    }
     if (liveDeposit) {
       await processLiveDeposit();
       return;
@@ -420,6 +559,105 @@ export function DepositModal({
     }
   }
 
+  async function processCryptoDeposit() {
+    setStage("processing");
+    const amountText = amount.trim();
+
+    try {
+      const response = await fetch("/api/payments/nowpayments/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({
+          amount: amountText,
+          payCurrency: cryptoCurrency,
+        }),
+      });
+
+      let payload: unknown = null;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!response.ok) {
+        setStage("form");
+        const errorBody =
+          isRecord(payload) && isRecord(payload.error) ? payload.error : null;
+        const code =
+          errorBody && typeof errorBody.code === "string"
+            ? errorBody.code
+            : "";
+        const serverMessage =
+          errorBody &&
+          typeof errorBody.message === "string" &&
+          errorBody.message.length > 0 &&
+          errorBody.message.length <= 180
+            ? errorBody.message
+            : null;
+        if (code === "CONFIGURATION_ERROR") {
+          setError("Crypto deposits are not configured yet.");
+        } else if (code === "RATE_LIMITED") {
+          setError("Too many crypto deposit requests. Try again shortly.");
+        } else if (code === "UNAUTHORIZED") {
+          setError("Sign in to start a crypto deposit.");
+        } else if (code === "VALIDATION_ERROR" && serverMessage) {
+          setError(serverMessage);
+        } else {
+          setError("Could not create a crypto deposit. Please try again.");
+        }
+        return;
+      }
+
+      if (!isRecord(payload)) {
+        setStage("form");
+        setError("Could not create a crypto deposit. Please try again.");
+        return;
+      }
+      const paymentId =
+        typeof payload.payment_id === "string" ? payload.payment_id : "";
+      const payAddress =
+        typeof payload.pay_address === "string" ? payload.pay_address : "";
+      const payAmount =
+        typeof payload.pay_amount === "string" ? payload.pay_amount : "";
+      const payCurrency =
+        typeof payload.pay_currency === "string" ? payload.pay_currency : "";
+      if (!paymentId || !payAddress || !payAmount || !payCurrency) {
+        setStage("form");
+        setError("Could not create a crypto deposit. Please try again.");
+        return;
+      }
+
+      setCryptoCheckout({
+        paymentId,
+        payAddress,
+        payAmount,
+        payCurrency,
+        priceUsd: amountText,
+      });
+      setStage("crypto");
+      toast.info("Send crypto to the deposit address", {
+        description:
+          "Your balance updates automatically once the network confirms the payment.",
+      });
+    } catch {
+      setStage("form");
+      setError(
+        "Could not create a crypto deposit. Check your connection and try again.",
+      );
+    }
+  }
+
+  async function handleCryptoPaid() {
+    await refresh().catch(() => undefined);
+    const credited = Number(cryptoCheckout?.priceUsd ?? amountValue);
+    toast.success("Crypto deposit confirmed", {
+      description: `${formatMoney(Number.isFinite(credited) ? credited : 0)} was added to your live balance.`,
+    });
+  }
+
   async function pollDeposit(invoiceId: string, polledAmount: number) {
     const token = ++pollToken.current;
     const deadline = Date.now() + POLL_TIMEOUT_MS;
@@ -466,7 +704,11 @@ export function DepositModal({
     );
   }
 
-  const busy = stage === "processing" || stage === "waiting" || manualSubmitting;
+  const busy =
+    stage === "processing" ||
+    stage === "waiting" ||
+    stage === "crypto" ||
+    manualSubmitting;
   const processing = stage === "processing" || manualSubmitting;
 
   return (
@@ -480,7 +722,7 @@ export function DepositModal({
           <DialogDescription>
             Balance {formatMoney(balance)} (≈ {formatKes(kesFromUsd(balance))}) ·{" "}
             {mode === "live"
-              ? "STK deposits confirm automatically; manual till/withdrawals need admin confirmation."
+              ? "STK and crypto deposits confirm automatically; manual till/withdrawals need admin confirmation."
               : "movements update your account instantly."}
           </DialogDescription>
         </DialogHeader>
@@ -515,21 +757,30 @@ export function DepositModal({
           })}
         </div>
 
-        {liveDeposit && stage !== "sent" ? (
-          <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg border border-line bg-panel-soft p-1">
+        {liveDeposit && stage !== "sent" && stage !== "crypto" ? (
+          <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg border border-line bg-panel-soft p-1">
             {(
               [
                 {
                   id: "instant",
-                  label: "Instant STK Push",
+                  label: "STK Push",
+                  full: "Instant STK Push",
                   icon: Smartphone,
                   soon: false,
                 },
                 {
                   id: "manual",
-                  label: "Manual Till Deposit",
+                  label: "Manual Till",
+                  full: "Manual Till Deposit",
                   icon: Store,
                   soon: false,
+                },
+                {
+                  id: "crypto",
+                  label: "Crypto",
+                  full: "Crypto deposit",
+                  icon: Coins,
+                  soon: !cryptoAvailable,
                 },
               ] as const
             ).map((item) => {
@@ -539,31 +790,23 @@ export function DepositModal({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    if (item.soon) {
-                      return;
-                    }
-                    setLiveFlow(item.id);
-                    setError(null);
-                    setPhoneError(null);
-                    setReceiptError(null);
-                  }}
+                  onClick={() => selectLiveFlow(item.id)}
                   aria-pressed={active}
                   disabled={busy || item.soon}
                   title={
                     item.soon
-                      ? "Instant STK Push is coming soon"
-                      : undefined
+                      ? `${item.full} is coming soon`
+                      : item.full
                   }
                   className={cn(
-                    "inline-flex h-10 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-bold transition-colors",
+                    "inline-flex h-10 items-center justify-center gap-1.5 rounded-md px-1.5 text-[11px] font-bold transition-colors",
                     active
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
                     item.soon && "cursor-not-allowed opacity-55",
                   )}
                 >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span className="flex flex-col items-start leading-tight">
                     {item.label}
                     {item.soon ? (
@@ -652,6 +895,18 @@ export function DepositModal({
               Your balance is debited only after approval.
             </p>
           </div>
+        ) : stage === "crypto" && cryptoCheckout ? (
+          <div className="mt-4">
+            <CryptoCheckout
+              key={cryptoCheckout.paymentId}
+              paymentId={cryptoCheckout.paymentId}
+              payAddress={cryptoCheckout.payAddress}
+              payAmount={cryptoCheckout.payAmount}
+              payCurrency={cryptoCheckout.payCurrency}
+              priceUsd={cryptoCheckout.priceUsd}
+              onPaid={() => handleCryptoPaid()}
+            />
+          </div>
         ) : (
           <div className="mt-4 space-y-4">
           {manualDeposit ? (
@@ -682,15 +937,21 @@ export function DepositModal({
           ) : null}
           <div className="space-y-2">
             <Label htmlFor="fund-amount">
-              Amount ({liveDeposit ? "KES" : "USD"})
+              Amount ({liveDeposit && !liveCrypto ? "KES" : "USD"})
             </Label>
             <Input
               id="fund-amount"
               type="number"
               inputMode="decimal"
               min={tab === "deposit" ? String(depositMin) : "1"}
-              max={liveDeposit ? "150000" : "1000000"}
-              step="1"
+              max={
+                liveCrypto
+                  ? String(cryptoMax)
+                  : liveDeposit
+                    ? "150000"
+                    : "1000000"
+              }
+              step={liveCrypto ? "0.01" : "1"}
               value={amount}
               onChange={(event) => {
                 setAmount(event.target.value);
@@ -708,11 +969,21 @@ export function DepositModal({
             ) : null}
             {tab === "deposit" ? (
               <p className="text-[11px] text-muted-foreground">
-                Minimum deposit{" "}
-                {liveDeposit
-                  ? `${formatKes(LIVE_MIN_KES)} (≈ ${formatMoney(MIN_DEPOSIT_USD)})`
-                  : formatMoney(MIN_DEPOSIT_USD)}
-                .
+                {liveCrypto ? (
+                  <>
+                    Minimum crypto deposit ${cryptoMin} · maximum $
+                    {cryptoMax}. We convert USD to the selected crypto at
+                    checkout.
+                  </>
+                ) : (
+                  <>
+                    Minimum deposit{" "}
+                    {liveDeposit
+                      ? `${formatKes(LIVE_MIN_KES)} (≈ ${formatMoney(MIN_DEPOSIT_USD)})`
+                      : formatMoney(MIN_DEPOSIT_USD)}
+                    .
+                  </>
+                )}
               </p>
             ) : (
               <p className="text-[11px] text-muted-foreground">
@@ -722,15 +993,21 @@ export function DepositModal({
                   : ""}
               </p>
             )}
-            {liveDeposit && validAmount ? (
+            {liveDeposit && !liveCrypto && validAmount ? (
               <p className="text-[11px] text-muted-foreground">
                 Credits ≈ {formatMoney(usdFromKes(amountValue))} to your USD
                 balance.
               </p>
             ) : null}
+            {liveCrypto && validAmount ? (
+              <p className="text-[11px] text-muted-foreground">
+                Credits {formatMoney(amountValue)} to your USD balance once the
+                exact payment is finished.
+              </p>
+            ) : null}
           </div>
 
-          {(liveDeposit && !manualDeposit) || liveWithdraw ? (
+          {(liveDeposit && !manualDeposit && !liveCrypto) || liveWithdraw ? (
             <div className="space-y-2">
               <Label htmlFor="mpesa-phone">M-Pesa phone</Label>
               <Input
@@ -809,7 +1086,68 @@ export function DepositModal({
             </div>
           ) : null}
 
-          {manualDeposit || liveWithdraw ? null : (
+          {liveCrypto ? (
+            <div className="space-y-2">
+              <p className="text-sm font-bold">Crypto asset</p>
+              {cryptoOptionsLoading && !cryptoOptions ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Loading assets…
+                </p>
+              ) : (
+                <div
+                  className="space-y-1.5"
+                  role="radiogroup"
+                  aria-label="Crypto asset"
+                >
+                  {(cryptoOptions?.currencies ?? []).map((item) => {
+                    const active = cryptoCurrency === item.code;
+                    return (
+                      <button
+                        key={item.code}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setCryptoCurrency(item.code);
+                          setError(null);
+                        }}
+                        disabled={busy}
+                        className={cn(
+                          "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-[13px] transition-colors",
+                          active
+                            ? "border-primary/50 bg-primary/[0.07]"
+                            : "border-line hover:bg-foreground/[0.025]",
+                          busy && "cursor-not-allowed opacity-50",
+                        )}
+                      >
+                        <Coins
+                          className={cn(
+                            "h-4 w-4",
+                            active ? "text-brand" : "text-muted-foreground",
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="flex-1">
+                          <span className="block font-bold">{item.label}</span>
+                          <span className="block text-[10px] text-muted-foreground">
+                            {item.network}
+                          </span>
+                        </span>
+                        <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                          {item.code}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                Send only the selected asset on its listed network. We credit
+                your USD balance after the payment finishes and the exact amount
+                matches.
+              </p>
+            </div>
+          ) : manualDeposit || liveWithdraw ? null : (
           <div className="space-y-2">
             <p className="text-sm font-bold">Method</p>
             <div
@@ -882,7 +1220,10 @@ export function DepositModal({
         )}
 
         <DialogFooter>
-          {stage === "sent" || stage === "requested" || kycBlocked ? (
+          {stage === "sent" ||
+          stage === "requested" ||
+          stage === "crypto" ||
+          kycBlocked ? (
             <Button
               type="button"
               onClick={() => onOpenChange(false)}
@@ -916,7 +1257,11 @@ export function DepositModal({
             <Button
               type="button"
               onClick={handleSubmit}
-              disabled={busy || !validAmount}
+              disabled={
+                busy ||
+                !validAmount ||
+                (liveCrypto && (!cryptoAvailable || !cryptoCurrency))
+              }
               aria-busy={busy}
               className="w-full sm:w-auto"
             >
@@ -927,6 +1272,8 @@ export function DepositModal({
                 </>
               ) : manualDeposit ? (
                 "Submit confirmation"
+              ) : liveCrypto ? (
+                `Deposit ${displayAmount}`
               ) : tab === "deposit" ? (
                 `Deposit ${displayAmount}`
               ) : liveWithdraw ? (

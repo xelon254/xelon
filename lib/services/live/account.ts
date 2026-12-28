@@ -1,6 +1,7 @@
 import { initiateDeposit } from "@/app/actions/mpesa";
 import { requestWithdrawal } from "@/app/actions/withdrawals";
 import { isKycStatus, type KycStatus } from "@/lib/kyc/shared";
+import { describeCryptoCurrency } from "@/lib/payments/nowpayments/currencies";
 import { createClient } from "@/lib/supabase/client";
 import type {
   ClosedPosition,
@@ -195,6 +196,42 @@ function parseBalance(value: unknown): number {
     return 0;
   }
   return readNumber(value.balance) ?? 0;
+}
+
+function readAmount(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function parseCryptoDepositTransaction(value: unknown): Transaction | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = readString(value.id);
+  const priceAmount = readAmount(value.price_amount);
+  const creditedAmount = readAmount(value.credited_amount);
+  const createdAt = readTimestamp(value.created_at);
+  const paidAt = readTimestamp(value.paid_at);
+  if (!id || priceAmount === null || createdAt === null) {
+    return null;
+  }
+  const payCurrency = readString(value.pay_currency);
+  const label = payCurrency
+    ? describeCryptoCurrency(payCurrency).label
+    : "crypto";
+  return {
+    id: `crypto-${id}`,
+    type: "deposit",
+    amount: creditedAmount ?? priceAmount,
+    method: `Crypto · ${label}`,
+    createdAt: paidAt ?? createdAt,
+  };
 }
 
 function parseKycStatus(value: unknown): KycStatus {
@@ -504,6 +541,15 @@ class LiveAccountService implements AccountService {
             .eq("user_id", user.id)
             .order("created_at", { ascending: false })
             .limit(30),
+          supabase
+            .from("orders")
+            .select(
+              "id, price_amount, credited_amount, pay_currency, paid_at, created_at",
+            )
+            .eq("user_id", user.id)
+            .eq("status", "paid")
+            .order("paid_at", { ascending: false })
+            .limit(30),
         ];
       // Settle each query independently: one failing request must not wipe
       // KYC status or balance back to defaults.
@@ -520,6 +566,7 @@ class LiveAccountService implements AccountService {
         depositResult,
         manualDepositResult,
         withdrawalResult,
+        cryptoDepositResult,
       ] = results;
 
       const profileRow: unknown = profileResult.data;
@@ -530,6 +577,7 @@ class LiveAccountService implements AccountService {
       const depositRows: unknown = depositResult.data;
       const manualDepositRows: unknown = manualDepositResult.data;
       const withdrawalRows: unknown = withdrawalResult.data;
+      const cryptoDepositRows: unknown = cryptoDepositResult.data;
 
       const positions = Array.isArray(positionRows)
         ? positionRows
@@ -560,12 +608,20 @@ class LiveAccountService implements AccountService {
             .filter((row): row is FundRequest => row !== null)
         : [];
 
+      const cryptoDeposits =
+        !cryptoDepositResult.error && Array.isArray(cryptoDepositRows)
+          ? cryptoDepositRows
+              .map((row) => parseCryptoDepositTransaction(row))
+              .filter((row): row is Transaction => row !== null)
+          : [];
+
       const transactions = [
         ...(Array.isArray(depositRows)
           ? depositRows
               .map((row) => parseDepositTransaction(row))
               .filter((row): row is Transaction => row !== null)
           : []),
+        ...cryptoDeposits,
         ...manualDeposits
           .filter((row) => row.status === "approved")
           .map((row) => ({

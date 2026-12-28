@@ -389,6 +389,154 @@ Put real values in `.env.local` (gitignored). In production, add the same variab
 
 Run the `deposit_intents` table and `finalize_deposit` function from `supabase/schema.sql` before the first live deposit, and run `supabase/payments.sql` plus `supabase/payhero.sql` for the payments tables and PayHero columns. The files are idempotent; re-run them after pulling schema changes.
 
+## Crypto deposits (NOWPayments)
+
+Live mode supports direct crypto deposits through NOWPayments' **server-to-server payment API** (`POST /v1/payment`). This integration does **not** use the hosted invoice endpoint, does not store private keys or wallet secrets, and never exposes API keys or IPN secrets to the browser. Until the feature is enabled with valid credentials, the Crypto option stays visible in the deposit modal but disabled with **Coming soon**. Practice mode is untouched.
+
+### Flow
+
+1. The live deposit modal offers **STK Push**, **Manual Till**, and **Crypto** (USD amount plus a supported asset, default USDT TRC-20 / USDC).
+2. The browser calls `POST /api/payments/nowpayments/create` with `{ amount, payCurrency }` and the signed-in Supabase session.
+3. The server validates the session, same-origin request, rate limits, amount bounds (`NOWPAYMENTS_MIN_USD` to `NOWPAYMENTS_MAX_USD`), and asset allow-list. It inserts a `pending` order with an internal `order_id` (`ord_<32 hex>`), then calls NOWPayments with `price_amount`, `price_currency: "usd"`, `pay_currency`, `order_id`, and `ipn_callback_url`. The client only receives `payment_id`, `pay_address`, `pay_amount`, and `pay_currency` — the internal `order_id` stays server-side.
+4. The checkout panel shows the deposit address (with QR code and copy button), exact amount and network warning, an expiry countdown when `valid_until` is returned, and polls `GET /api/payments/nowpayments/:orderId/status` (by `payment_id` or internal order ID). The UI never decides that an order is paid; the status endpoint reads the database.
+5. NOWPayments POSTs signed status updates to `POST /api/webhooks/nowpayments`. Only a signature-verified `finished` event with an exact `actually_paid` match marks the order `paid` and credits the wallet once via the `fulfill_crypto_order` RPC. Paid crypto orders also appear in the live wallet's transaction history.
+
+### Database migration
+
+Run [`supabase/nowpayments.sql`](supabase/nowpayments.sql) once after `supabase/schema.sql` (and after `supabase/manual-deposits.sql` so `balance_logs` exists). On the VPS:
+
+```bash
+docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/nowpayments.sql
+```
+
+It creates/updates (all statements idempotent):
+
+- `public.orders` — `order_id` (unique), `user_id`, `provider`, `status` (`pending`, `paid`, `partially_paid`, `review`, `failed`, `expired`, `refunded`, `cancelled`), `provider_status`, `price_amount`, `price_currency`, `expected_amount` (exact `pay_amount` to 12 decimals), `pay_currency`, `payment_id` (unique), `pay_address`, `valid_until`, `actually_paid`, `credited_amount`, and review/failure reasons/timestamps;
+- `public.webhook_events` — `idempotency_key` (unique SHA-256 of `payment_id | payment_status | raw_payload_sha256`), `raw_payload_hash`, raw `payload` JSONB, `outcome`, timestamps;
+- `public.fulfill_crypto_order` — service-role-only, security-definer RPC that locks the order row `FOR UPDATE`, verifies `payment_id`, `finished`, and exact `actually_paid = expected_amount`, credits `profiles.balance` with `price_amount`, writes `balance_logs`, and returns `already_paid` on repeats (never double-credits).
+
+RLS is enabled on both tables; authenticated users may select only their own orders, and only the service role can write or call the fulfillment RPC.
+
+### Environment variables
+
+Add these to `.env.local` on each machine (gitignored; never committed, never prefixed with `NEXT_PUBLIC_`). The template has placeholder-only values in [`.env.example`](.env.example).
+
+| Variable | Purpose |
+| --- | --- |
+| `NOWPAYMENTS_ENABLED` | Set `true` to turn on crypto deposits. Any other value (or unset) leaves the feature in "Coming soon" state. |
+| `NOWPAYMENTS_ENV` | `sandbox` or `production` (required when enabled). Selects the API base URL. |
+| `NOWPAYMENTS_API_KEY` | NOWPayments API key, server-only (required when enabled). |
+| `NOWPAYMENTS_IPN_SECRET` | IPN signing secret, server-only (required when enabled). Must match the secret in the NOWPayments dashboard for that environment. |
+| `NOWPAYMENTS_IPN_URL` | Public HTTPS callback URL, e.g. `https://xelonmarkets.tech/api/webhooks/nowpayments` (required when enabled). |
+| `NOWPAYMENTS_API_BASE_URL` | Optional HTTPS override. Defaults to `https://api-sandbox.nowpayments.io/v1` or `https://api.nowpayments.io/v1`. |
+| `NOWPAYMENTS_PAY_CURRENCIES` | Optional comma-separated allow-list (1–12 codes); default `usdttrc20,usdc`. |
+| `NOWPAYMENTS_MIN_USD` | Minimum USD deposit (default `5`). |
+| `NOWPAYMENTS_MAX_USD` | Maximum USD deposit (default `10000`). |
+| `NOWPAYMENTS_TIMEOUT_MS` | NOWPayments request timeout in ms, `1000`–`60000` (default `15000`). |
+
+`instrumentation.ts` calls `assertNowPaymentsStartupConfig()` on server startup. When `NOWPAYMENTS_ENABLED=true`, missing/blank keys, invalid URLs, or invalid bounds fail startup immediately; when disabled, startup is unaffected. Server-only changes require rebuilding/restarting the app; only `NEXT_PUBLIC_*` values need a rebuild.
+
+### Test mode first: sandbox → production
+
+1. In the NOWPayments dashboard, create/obtain the **sandbox** API key and sandbox IPN secret. Set `NOWPAYMENTS_ENABLED=true`, `NOWPAYMENTS_ENV=sandbox`, `NOWPAYMENTS_API_KEY=...`, `NOWPAYMENTS_IPN_SECRET=...`, and `NOWPAYMENTS_IPN_URL=https://<your-public-host>/api/webhooks/nowpayments` in `.env.local` (entered directly in the file, never in chat or commits).
+2. Run the migration, install dependencies (`qrcode` and `@types/qrcode` are required; run `npm install` after pulling), then `npm run typecheck && npm test && npm run build`.
+3. Start the app and make a small sandbox crypto deposit from the wallet. Confirm the address/QR renders, the status endpoint returns `pending`, and forwarding/expiry handling works.
+4. When sandbox testing passes, switch to production by changing only:
+   - `NOWPAYMENTS_ENV=production`
+   - `NOWPAYMENTS_API_KEY=<production API key>`
+   - `NOWPAYMENTS_IPN_SECRET=<production IPN secret>`
+   - keep `NOWPAYMENTS_IPN_URL=https://xelonmarkets.tech/api/webhooks/nowpayments` (must be public HTTPS)
+   - keep `NOWPAYMENTS_ENABLED=true`
+5. On the VPS, update `/var/www/xelon/.env.local`, run `npm install` and `npm run build`, then restart all processes with `pm2 restart xelon xelon-worker xelon-reconciler --update-env`. No `NEXT_PUBLIC_*` value changes are needed for this switch.
+6. Make sure the callback host is reachable from the internet (Cloudflare DNS-only, not a protected preview), and verify the NOWPayments IPN log shows `200` with `nowpayments.ipn_processed` events.
+
+### Signed fake IPN curl test
+
+Create a small sandbox order from the wallet, then read its internal `order_id`, `payment_id`, `pay_amount`, and `pay_currency` (for example from the `orders` table or by querying the status endpoint with the payment ID). Export `NOWPAYMENTS_IPN_SECRET` in the shell from your local `.env.local` — never echo or paste it. The script below builds a fresh payload within the 5-minute window, signs the recursively key-sorted `JSON.stringify` payload with HMAC-SHA512, and posts it with `x-nowpayments-sig`:
+
+```bash
+# Replace placeholders with the order created in the sandbox.
+ORDER_ID='ord_replace_me'
+PAYMENT_ID='replace_me'
+PAY_AMOUNT='50.123456'
+PAY_CURRENCY='usdttrc20'
+PRICE_AMOUNT='50'
+BASE_URL='http://localhost:3000'
+
+BODY=$(node -e '
+const [orderId, paymentId, payAmount, payCurrency, priceAmount] = process.argv.slice(1);
+const now = Math.floor(Date.now() / 1000);
+console.log(JSON.stringify({
+  payment_id: paymentId,
+  payment_status: "finished",
+  pay_address: "sandbox-test-address",
+  price_amount: Number(priceAmount),
+  price_currency: "usd",
+  pay_amount: Number(payAmount),
+  actually_paid: Number(payAmount),
+  actually_paid_at_fiat: Number(priceAmount),
+  pay_currency: payCurrency,
+  order_id: orderId,
+  order_description: "Xelon Market deposit",
+  created_at: now - 60,
+  updated_at: now - 5
+}));
+' "$ORDER_ID" "$PAYMENT_ID" "$PAY_AMOUNT" "$PAY_CURRENCY" "$PRICE_AMOUNT")
+
+SIGNATURE=$(BODY="$BODY" node -e '
+const { createHmac } = require("node:crypto");
+const sort = (value) => Array.isArray(value)
+  ? value.map(sort)
+  : value && typeof value === "object"
+    ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, sort(value[key])]))
+    : value;
+const payload = JSON.parse(process.env.BODY);
+console.log(createHmac("sha512", process.env.NOWPAYMENTS_IPN_SECRET)
+  .update(JSON.stringify(sort(payload)), "utf8").digest("hex"));
+')
+
+curl -i -X POST "$BASE_URL/api/webhooks/nowpayments" \
+  -H "Content-Type: application/json" \
+  -H "x-nowpayments-sig: $SIGNATURE" \
+  --data-binary "$BODY"
+```
+
+Expected results for this order:
+
+- Correctly signed `finished` with exact `actually_paid` → `200 {"received":true}`, order becomes `paid`, balance credited once.
+- Repeat the exact same request → `200` duplicate acknowledgement; the order remains `paid` and is not credited again.
+- Tamper with any payload character or use the wrong secret → `401 INVALID_SIGNATURE`.
+- Set `actually_paid` lower than `pay_amount` → `200` but the order is flagged `review` (or `partially_paid` for that provider status) with no credit.
+- Use an unknown `order_id` → `404`; use a mismatched `payment_id` or altered `price_amount`/`price_currency`/`pay_currency`/`pay_amount` → `400`, no credit.
+- Set `updated_at`/`created_at` older than 5 minutes → `400 STALE_EVENT`.
+- Wrong confirmation status (`waiting`, `confirming`, `confirmed`, `sending`) → still pending, no credit; only `finished` credits.
+
+### Safety rule checklist
+
+| Requirement | Implementation |
+| --- | --- |
+| Secrets server-side only | Keys/secrets read from environment in server modules only; never sent to the client, logged, or included in errors. `assertNowPaymentsStartupConfig()` fails startup when enabled and required secrets are missing/invalid. |
+| Exact IPN signature verification | [`lib/payments/nowpayments/signature.ts`](lib/payments/nowpayments/signature.ts) recursively sorts object keys, `JSON.stringify`s, HMAC-SHA512 with `NOWPAYMENTS_IPN_SECRET`, and compares to `x-nowpayments-sig` with `timingSafeEqual`. Mismatch → `401`. |
+| Replay protection | Rejects IPNs whose `updated_at` (fallback `created_at`) is older than 5 minutes (and future-skewed beyond 5 minutes). Every event is stored in `webhook_events` under a fixed SHA-256 idempotency key; duplicates return `duplicate`/`already_paid` and fulfillment is atomic/idempotent, never double-crediting. |
+| Amount reconciliation | Before crediting, the RPC compares `actually_paid` to the stored `expected_amount` using exact decimal comparison (no floating point). Underpayments, overpayments, and mismatches are flagged `review`/`partially_paid` and never credit. |
+| Confirmation gating | Only `payment_status=finished` can transition to `paid`. `waiting`, `confirming`, `confirmed`, and `sending` stay pending. `partially_paid` requires manual review. |
+| Order binding | The IPN must reference an existing `order_id`, matching `payment_id`, and matching `price_amount`, `price_currency`, `pay_currency`, and `pay_amount` stored for that order. Orphans return `404`; request mismatches return `400` and flag the order `review`. |
+| CSRF exemption only on webhook | `/api/webhooks/nowpayments` accepts unauthenticated POSTs but is authenticated by HMAC signature. Create/status routes require a Supabase session; create also enforces same-origin browser requests. |
+| Rate limiting on create | `POST /api/payments/nowpayments/create`: 5 requests/minute per user and 10/minute per IP (in-memory sliding window), returning `429` with `Retry-After`. Status is limited to 120/minute per user. |
+| No secret/address/signature logging | Structured logs include `payment_id`, `order_id`, status transitions, provider status, and outcomes only. Addresses, signatures, API keys, and IPN secrets are excluded (covered by tests). |
+| Test mode first | Sandbox base URL via `NOWPAYMENTS_ENV=sandbox`; switching to production is a documented env/restart change. |
+| Generic error handling | Client errors use stable codes and generic messages; provider status/error code are logged server-side only. Raw provider responses are never returned or logged. |
+| No hosted invoice / no repo secrets | Only `POST /v1/payment` is called. No private keys or secrets are stored in the repository; `.env.local` is gitignored and `.env.example` contains placeholders only. |
+
+### Tradeoffs and current limits
+
+- **Credit amount:** orders credit the gross USD `price_amount` requested (for example $50 credited for a $50 invoice), not a net amount after NOWPayments fees/conversion. Changing to net-credit accounting requires a product decision and an explicit fee policy.
+- **Exact crypto amount:** `actually_paid` must exactly equal the requested `pay_amount` at 12-decimal precision. Partial/over/under payments are left for manual review instead of being auto-adjusted.
+- **`confirmed` stays pending:** `confirmed` is treated as pending; only `finished` credits. This is deliberately conservative.
+- **No full-sweep fallback yet:** missed IPNs are not yet polled by `scripts/payments-reconciler.mjs`; the status endpoint is database-authoritative, so a missed callback leaves an order pending until NOWPayments retries or an operator reconciles it. Provider-status polling in the reconciler is a follow-up.
+- **Rate limits are in-memory:** like the existing PayHero limits, they are per app instance and should move to a shared store before running multiple app instances.
+- **Withdrawals:** automatic crypto payouts are not part of this deposit flow; withdrawals remain admin-approved. A future payout flow should be designed separately (destination whitelist, admin approval, provider payout API, and audit trail).
+
 ### Deploying to a VPS with xelonmarkets.tech
 
 The app and the price worker run on the same VPS. The app listens on `127.0.0.1:3000`; nginx terminates TLS for `xelonmarkets.tech` and proxies to it.
@@ -486,6 +634,9 @@ app/
   api/payments/[id]/route.ts              # GET payment status
   api/payments/[id]/reconcile/route.ts    # POST reconcile one payment
   api/payments/reconcile-pending/route.ts # POST sweep stale PENDING payments (API key)
+  api/payments/nowpayments/create/route.ts          # POST create a crypto deposit
+  api/payments/nowpayments/[orderId]/status/route.ts # GET DB-authoritative crypto order status
+  api/webhooks/nowpayments/route.ts      # public signed NOWPayments IPN receiver
   api/candles/route.ts          # serves worker-built candles from Postgres
   auth/callback/route.ts        # PKCE code + token_hash exchange
   auth/signout/route.ts         # POST sign-out, clears session cookies
@@ -531,6 +682,7 @@ supabase/
   kyc.sql
   payments.sql
   payhero.sql
+  nowpayments.sql
 proxy.ts
 ```
 
