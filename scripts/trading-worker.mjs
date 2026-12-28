@@ -377,8 +377,7 @@ function applySimulatedTicks(nowMs) {
       change_pct: quote.changePct,
       updated_at: new Date(nowMs).toISOString(),
     });
-    const mid = round((quote.bid + quote.ask) / 2, meta.precision);
-    recordCandle(meta.symbol, mid, nowSec);
+    recordCandle(meta.symbol, round(quote.bid, meta.precision), nowSec);
   }
 }
 
@@ -458,12 +457,8 @@ function connect() {
           : 0,
       updated_at: new Date().toISOString(),
     });
-    // Deriv's candles (history and chart) are built from the mid price.
-    const midRaw =
-      typeof tick.quote === "number" && Number.isFinite(tick.quote)
-        ? tick.quote
-        : (rawBid + rawAsk) / 2;
-    recordCandle(symbol, round(midRaw, meta.precision), Math.floor(Date.now() / 1000));
+    // Like MT5, live bars are built from Bid; Ask is drawn as a separate line.
+    recordCandle(symbol, price, Math.floor(Date.now() / 1000));
   };
 
   ws.onerror = () => {

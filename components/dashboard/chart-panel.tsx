@@ -243,8 +243,8 @@ export function TimeframeSelector({
             className={cn(
               "h-6 w-9 shrink-0 rounded-md font-mono text-[11px] transition-colors",
               active
-                ? "bg-accent font-bold text-foreground"
-                : "text-muted-foreground hover:text-foreground",
+                ? "bg-[#161A22] font-extrabold text-white shadow-sm ring-1 ring-black/20 dark:bg-[#0A2148] dark:text-white dark:ring-primary/70 dark:shadow-[0_0_0_1px_rgba(255,207,1,0.12)]"
+                : "font-semibold text-muted-foreground hover:bg-accent/60 hover:text-foreground",
             )}
           >
             {item.label}
@@ -425,9 +425,15 @@ function positionEntryLabel(
     : 0;
   const tone: ChartLineLabelTone =
     Math.abs(pnl) < 0.005 ? "neutral" : pnl > 0 ? "profit" : "loss";
+  const sideLabel = `${position.side === "buy" ? "BUY" : "SELL"} ${lotsLabel}`;
+  const money = formatSignedMoney(pnl);
   return {
-    text: `${position.side === "buy" ? "BUY" : "SELL"} ${lotsLabel} · ${formatSignedMoney(pnl)}`,
+    text: `${sideLabel} · ${money}`,
     tone,
+    parts: [
+      { text: `${sideLabel} · `, tone: "line" },
+      { text: money, tone },
+    ],
   };
 }
 
@@ -1084,15 +1090,11 @@ export function ChartPanel({
 
   const positive = quote.changePct >= 0;
   const ChangeIcon = positive ? ArrowUpRight : ArrowDownRight;
-  // Deriv candles are built from the mid price; extend the live bar the same way.
-  const midPrice = Number(
-    ((quote.bid + quote.ask) / 2).toFixed(instrument.precision),
-  );
 
   const chart = (
     <PriceChart
       candles={candles.candles}
-      livePrice={midPrice}
+      livePrice={quote.bid}
       bid={quote.bid}
       ask={quote.ask}
       precision={instrument.precision}

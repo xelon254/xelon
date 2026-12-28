@@ -28,11 +28,15 @@ export type DrawingBounds = {
   height: number;
 };
 
+export type PlainLineLabelPart = {
+  text: string;
+  color: string;
+};
+
 export type PlainLineLabel = {
   key: string;
   price: number;
-  text: string;
-  color: string;
+  parts: readonly PlainLineLabelPart[];
 };
 
 type ScreenPoint = {
@@ -729,8 +733,11 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
         return (
           current.key === label.key &&
           current.price === label.price &&
-          current.text === label.text &&
-          current.color === label.color
+          current.parts.length === label.parts.length &&
+          current.parts.every((part, partIndex) => {
+            const next = label.parts[partIndex];
+            return part.text === next.text && part.color === next.color;
+          })
         );
       })
     ) {
@@ -814,7 +821,7 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
     }
     ctx.save();
     ctx.font = LINE_LABEL_FONT;
-    ctx.textAlign = "right";
+    ctx.textAlign = "left";
     for (const label of this.plainLabels) {
       const y = series.priceToCoordinate(label.price);
       if (y === null || y < -24 || y > bounds.height + 24) {
@@ -822,8 +829,17 @@ export class ChartDrawingsPrimitive implements ISeriesPrimitive<Time> {
       }
       const aboveLine = y - 4 >= 10;
       ctx.textBaseline = aboveLine ? "bottom" : "top";
-      ctx.fillStyle = label.color;
-      ctx.fillText(label.text, bounds.width - 6, aboveLine ? y - 4 : y + 4);
+      const textY = aboveLine ? y - 4 : y + 4;
+      const totalWidth = label.parts.reduce(
+        (width, part) => width + ctx.measureText(part.text).width,
+        0,
+      );
+      let x = bounds.width - 6 - totalWidth;
+      for (const part of label.parts) {
+        ctx.fillStyle = part.color;
+        ctx.fillText(part.text, x, textY);
+        x += ctx.measureText(part.text).width;
+      }
     }
     ctx.restore();
   }

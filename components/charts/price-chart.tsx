@@ -49,7 +49,7 @@ import {
   type DrawingTimeAxis,
   type PlainLineLabel,
 } from "./chart-drawings-primitive";
-import { ChartVerticalGridPrimitive } from "./chart-grid-primitive";
+import { ChartSquareGridPrimitive } from "./chart-grid-primitive";
 
 export type ChartLineMeta =
   | { kind: "position"; id: string; field: "stopLoss" | "takeProfit" }
@@ -70,9 +70,16 @@ type ProtectionField = "stopLoss" | "takeProfit";
 
 export type ChartLineLabelTone = "line" | "profit" | "loss" | "neutral";
 
+export type ChartLineLabelPart = {
+  text: string;
+  tone?: ChartLineLabelTone;
+};
+
 export type ChartLineLabel = {
   text: string;
   tone?: ChartLineLabelTone;
+  /** Optional per-run tones; when set, these override text/tone for drawing. */
+  parts?: readonly ChartLineLabelPart[];
 };
 
 export type ChartLine = {
@@ -250,15 +257,31 @@ function syncPlainLabels(
           text: entry.line.labelText ?? entry.line.title,
           tone: entry.line.labelTone,
         };
+    const fallbackTone = resolved.tone ?? entry.line.labelTone;
+    const parts =
+      resolved.parts && resolved.parts.length > 0
+        ? resolved.parts.map((part) => ({
+            text: part.text,
+            color: resolveLineLabelColor(
+              part.tone ?? "line",
+              entry.line.color,
+              isLight,
+            ),
+          }))
+        : [
+            {
+              text: resolved.text,
+              color: resolveLineLabelColor(
+                fallbackTone,
+                entry.line.color,
+                isLight,
+              ),
+            },
+          ];
     labels.push({
       key: entry.line.key,
       price: entry.price,
-      text: resolved.text,
-      color: resolveLineLabelColor(
-        resolved.tone ?? entry.line.labelTone,
-        entry.line.color,
-        isLight,
-      ),
+      parts,
     });
   }
   primitive.setPlainLabels(labels);
@@ -455,8 +478,9 @@ export function PriceChart({
   const placementHintRef = useRef(placementHint);
   const onCancelPlacementRef = useRef(onCancelPlacement);
   const candlesRef = useRef(candles);
+  const livePriceRef = useRef(livePrice);
   const drawingPrimitiveRef = useRef<ChartDrawingsPrimitive | null>(null);
-  const gridPrimitiveRef = useRef<ChartVerticalGridPrimitive | null>(null);
+  const gridPrimitiveRef = useRef<ChartSquareGridPrimitive | null>(null);
   const isLightRef = useRef(false);
   const drawingsRef = useRef(drawings);
   const drawingToolRef = useRef(drawingTool);
@@ -531,7 +555,8 @@ export function PriceChart({
   onLineDeleteRef.current = onLineDelete;
   placementHintRef.current = placementHint;
   onCancelPlacementRef.current = onCancelPlacement;
-  candlesRef.current = candles;
+  candlesRef.current = effectiveCandles;
+  livePriceRef.current = livePrice;
   timeAxisRef.current = {
     firstTime: candles[0]?.time ?? 0,
     intervalSec,
@@ -783,8 +808,7 @@ export function PriceChart({
           visible: false,
         },
         horzLines: {
-          color: chrome.grid,
-          style: LineStyle.Dashed,
+          visible: false,
         },
       },
       rightPriceScale: {
@@ -832,7 +856,7 @@ export function PriceChart({
     const drawingPrimitive = new ChartDrawingsPrimitive();
     series.attachPrimitive(drawingPrimitive);
     drawingPrimitiveRef.current = drawingPrimitive;
-    const gridPrimitive = new ChartVerticalGridPrimitive(chrome.grid);
+    const gridPrimitive = new ChartSquareGridPrimitive(chrome.grid);
     series.attachPrimitive(gridPrimitive);
     gridPrimitiveRef.current = gridPrimitive;
     setChartVersion((version) => version + 1);
@@ -1928,7 +1952,12 @@ export function PriceChart({
       return;
     }
 
-    const data: CandlestickData<UTCTimestamp>[] = candles.map((candle) => ({
+    const nextCandles = mergeLiveCandle(
+      candles,
+      livePriceRef.current,
+      intervalSec,
+    );
+    const data: CandlestickData<UTCTimestamp>[] = nextCandles.map((candle) => ({
       time: candle.time as UTCTimestamp,
       open: candle.open,
       high: candle.high,
@@ -1937,7 +1966,7 @@ export function PriceChart({
     }));
 
     series.setData(data);
-    lastCandleRef.current = candles[candles.length - 1];
+    lastCandleRef.current = nextCandles[nextCandles.length - 1];
     // Refitting on every refresh would undo the user's zoom while live
     // candles poll in; only fit when the timeframe changes or on first load.
     if (fittedIntervalRef.current !== intervalSec) {

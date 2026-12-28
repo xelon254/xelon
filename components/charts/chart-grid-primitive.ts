@@ -2,6 +2,7 @@ import type {
   IChartApi,
   IPanePrimitivePaneView,
   IPrimitivePaneRenderer,
+  ISeriesApi,
   ISeriesPrimitive,
   Logical,
   SeriesAttachedParameter,
@@ -33,9 +34,13 @@ function niceBarStep(rawStep: number): number {
   return Math.max(1, Math.round(chosen * base));
 }
 
-/** Evenly spaced dashed vertical grid that redraws as the chart pans or zooms. */
-export class ChartVerticalGridPrimitive implements ISeriesPrimitive<Time> {
+/**
+ * Evenly spaced dashed grid with square cells: vertical spacing is locked to
+ * bars and horizontal spacing follows the price scale at the same pixel gap.
+ */
+export class ChartSquareGridPrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
+  private series: ISeriesApi<"Candlestick", Time> | null = null;
   private requestUpdate: (() => void) | null = null;
   private readonly color: string;
   private readonly renderer: IPrimitivePaneRenderer = {
@@ -53,12 +58,14 @@ export class ChartVerticalGridPrimitive implements ISeriesPrimitive<Time> {
 
   attached(params: SeriesAttachedParameter<Time>): void {
     this.chart = params.chart as unknown as IChartApi;
+    this.series = params.series as unknown as ISeriesApi<"Candlestick", Time>;
     this.requestUpdate = params.requestUpdate;
     this.requestUpdate();
   }
 
   detached(): void {
     this.chart = null;
+    this.series = null;
     this.requestUpdate = null;
   }
 
@@ -68,7 +75,8 @@ export class ChartVerticalGridPrimitive implements ISeriesPrimitive<Time> {
 
   private draw(target: DrawTarget): void {
     const chart = this.chart;
-    if (!chart) {
+    const series = this.series;
+    if (!chart || !series) {
       return;
     }
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
@@ -93,19 +101,29 @@ export class ChartVerticalGridPrimitive implements ISeriesPrimitive<Time> {
         return;
       }
 
-      const step = niceBarStep(TARGET_SPACING_PX / Math.abs(spacing));
-      const start = Math.ceil(range.from / step) * step;
-      const end = Math.floor(range.to / step) * step;
+      const barStep = niceBarStep(TARGET_SPACING_PX / Math.abs(spacing));
+      const verticalGap = Math.abs(spacing) * barStep;
+      const start = Math.ceil(range.from / barStep) * barStep;
+      const end = Math.floor(range.to / barStep) * barStep;
       if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) {
         return;
       }
+
+      const topPrice = series.coordinateToPrice(0);
+      const bottomPrice = series.coordinateToPrice(height);
+      const priceSpan =
+        topPrice !== null && bottomPrice !== null
+          ? Math.abs(topPrice - bottomPrice)
+          : 0;
+      const priceStep =
+        priceSpan > 0 ? verticalGap * (priceSpan / height) : 0;
 
       ctx.save();
       ctx.strokeStyle = this.color;
       ctx.lineWidth = 1;
       ctx.setLineDash([...DASH_PATTERN]);
       ctx.beginPath();
-      for (let logical = start; logical <= end + 1e-9; logical += step) {
+      for (let logical = start; logical <= end + 1e-9; logical += barStep) {
         const x = origin + logical * spacing;
         if (x < 0 || x > width) {
           continue;
@@ -114,6 +132,28 @@ export class ChartVerticalGridPrimitive implements ISeriesPrimitive<Time> {
         ctx.moveTo(px, 0);
         ctx.lineTo(px, height);
       }
+
+      if (
+        Number.isFinite(priceStep) &&
+        priceStep > 0 &&
+        topPrice !== null &&
+        bottomPrice !== null
+      ) {
+        const minPrice = Math.min(topPrice, bottomPrice);
+        const maxPrice = Math.max(topPrice, bottomPrice);
+        const firstIndex = Math.ceil(minPrice / priceStep);
+        const lastIndex = Math.floor(maxPrice / priceStep);
+        for (let index = firstIndex; index <= lastIndex; index += 1) {
+          const y = series.priceToCoordinate(index * priceStep);
+          if (y === null || y < 0 || y > height) {
+            continue;
+          }
+          const py = Math.round(y) + 0.5;
+          ctx.moveTo(0, py);
+          ctx.lineTo(width, py);
+        }
+      }
+
       ctx.stroke();
       ctx.restore();
     });
