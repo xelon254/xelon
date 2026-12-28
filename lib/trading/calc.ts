@@ -69,6 +69,43 @@ export function positionPnl(
   );
 }
 
+/** Signed pip move in the trade's direction (positive when in profit). */
+export function pipDistanceForSide(
+  side: TradeSide,
+  openPrice: number,
+  targetPrice: number,
+  pipSize: number,
+): number {
+  if (!Number.isFinite(pipSize) || pipSize <= 0) {
+    return 0;
+  }
+  const direction = side === "buy" ? 1 : -1;
+  return ((targetPrice - openPrice) * direction) / pipSize;
+}
+
+/** Starter level about 20 pips from entry, or the existing level when editing. */
+export function starterProtectionPrice(
+  position: Pick<Position, "side" | "openPrice">,
+  field: "stopLoss" | "takeProfit",
+  pipSize: number,
+  precision: number,
+  existingPrice?: number,
+): number {
+  if (
+    existingPrice !== undefined &&
+    Number.isFinite(existingPrice) &&
+    existingPrice > 0
+  ) {
+    return existingPrice;
+  }
+  const favorable = field === "takeProfit";
+  const direction = (position.side === "buy") === favorable ? 1 : -1;
+  const raw = position.openPrice + direction * 20 * pipSize;
+  const digits = Math.min(8, Math.max(0, Math.round(precision)));
+  const factor = Math.pow(10, digits);
+  return Math.max(Math.round(raw * factor) / factor, 1 / factor);
+}
+
 /** Realized P/L in USD for a closing price, using the position's instrument size. */
 export function realizedPnl(
   side: TradeSide,

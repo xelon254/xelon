@@ -730,7 +730,11 @@ export function TradingTerminal({
             {panel === "markets" ? marketList : null}
             {panel === "trades" ? (
               <div className="grid gap-3 lg:grid-cols-2">
-                <OpenPositions onOpenTrade={focusLots} />
+                <OpenPositions
+                  onOpenTrade={focusLots}
+                  activeSymbol={symbol}
+                  onSelectSymbol={onSelectSymbol}
+                />
                 <PendingOrders />
               </div>
             ) : null}

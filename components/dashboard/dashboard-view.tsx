@@ -33,12 +33,17 @@ import {
   normalizeIndicatorPrefs,
   type IndicatorPrefs,
 } from "@/lib/trading/indicators";
+import {
+  clearPositionProtectionPlacement,
+  getPositionProtectionSnapshot,
+} from "@/lib/trading/position-protection";
 import { cn } from "@/lib/utils";
 import { AccountSummary } from "./account-summary";
 import { ChartPanel, type TimeframeLabel } from "./chart-panel";
 import { DashboardSkeleton } from "./dashboard-skeleton";
 import { OpenPositions } from "./open-positions";
 import { PendingOrders } from "./pending-orders";
+import { PositionProtectionDialog } from "./position-protection-dialog";
 import { QuickTrade } from "./quick-trade";
 import { TradingTerminal } from "./trading-terminal";
 import { Watchlist } from "./watchlist";
@@ -138,6 +143,16 @@ export function DashboardView() {
     setDrawingTool(null);
   }, [selectedSymbol, zoomed]);
 
+  useEffect(() => {
+    const snapshot = getPositionProtectionSnapshot();
+    if (
+      snapshot.placement &&
+      snapshot.placement.symbol !== selectedSymbol
+    ) {
+      clearPositionProtectionPlacement();
+    }
+  }, [selectedSymbol]);
+
   function setParams(next: { symbol?: string | null; q?: string | null }) {
     const params = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(next)) {
@@ -232,7 +247,10 @@ export function DashboardView() {
           />
         </div>
         <div className="space-y-4 xl:col-span-5 xl:space-y-5">
-          <OpenPositions />
+          <OpenPositions
+            activeSymbol={selectedSymbol}
+            onSelectSymbol={(symbol) => setParams({ symbol })}
+          />
           <PendingOrders />
         </div>
       </div>
@@ -260,6 +278,8 @@ export function DashboardView() {
           onExit={() => setZoomed(false)}
         />
       ) : null}
+
+      <PositionProtectionDialog />
 
       <p className="px-1 text-[10px] leading-relaxed text-muted-foreground">
         {mode === "live"

@@ -5,6 +5,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ChevronDown,
+  Minus,
   Wallet,
   X,
 } from "lucide-react";
@@ -31,9 +32,9 @@ import { useExecution } from "@/lib/hooks/use-execution";
 import { useMarketData } from "@/lib/hooks/use-market-data";
 import { getInstrument } from "@/lib/mock/markets";
 import { positionPnl, quoteToUsd } from "@/lib/trading/calc";
+import { openPositionProtectionMenu } from "@/lib/trading/position-protection";
 import type { Quotes } from "@/lib/services/types";
 import type { Position } from "@/lib/trading/types";
-import { useFlash } from "@/lib/hooks/use-flash";
 import { cn, formatMoney, formatPrice } from "@/lib/utils";
 
 type BulkAction = "all" | "winning" | "losing";
@@ -65,9 +66,11 @@ function pnlFor(position: Position, quotes: Quotes): number {
 function PositionRow({
   position,
   onClose,
+  onModify,
 }: {
   position: Position;
   onClose: (position: Position) => void;
+  onModify: (position: Position) => void;
 }) {
   const { quotes } = useMarketData();
   const instrument = getInstrument(position.symbol);
@@ -83,10 +86,14 @@ function PositionRow({
     instrument.contractSize,
     quoteToUsd(instrument, quotes),
   );
-  const flash = useFlash(pnl);
-  const positive = pnl >= 0;
+  const neutral = Math.abs(pnl) < 0.005;
+  const toneClass = neutral
+    ? "text-muted-foreground"
+    : pnl > 0
+      ? "text-profit"
+      : "text-loss";
   const pending = Boolean(position.pendingUntil && position.pendingUntil > Date.now());
-  const ChangeIcon = positive ? ArrowUpRight : ArrowDownRight;
+  const ChangeIcon = neutral ? Minus : pnl > 0 ? ArrowUpRight : ArrowDownRight;
   const { modifyPosition } = useExecution();
 
   function clearLevel(field: "stopLoss" | "takeProfit") {
@@ -106,8 +113,22 @@ function PositionRow({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Modify ${position.symbol} ${position.side} position`}
+      title="Tap to set take profit or stop loss"
+      onClick={() => onModify(position)}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) {
+          return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onModify(position);
+        }
+      }}
       className={cn(
-        "grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 border-b border-line/60 px-4 py-3 last:border-b-0 sm:px-5",
+        "grid cursor-pointer grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 border-b border-line/60 px-4 py-3 transition-colors last:border-b-0 hover:bg-accent/30 focus-visible:bg-accent/30 focus-visible:outline-none sm:px-5",
         pending && "opacity-60",
       )}
     >
@@ -142,7 +163,10 @@ function PositionRow({
                   SL {formatPrice(position.stopLoss, instrument.precision)}
                   <button
                     type="button"
-                    onClick={() => clearLevel("stopLoss")}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      clearLevel("stopLoss");
+                    }}
                     aria-label={`Remove stop loss from ${position.symbol} position`}
                     className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-loss"
                   >
@@ -151,13 +175,16 @@ function PositionRow({
                 </span>
               ) : null}
               {position.takeProfit !== undefined ? (
-                <span className="inline-flex items-center gap-0.5 text-gain">
+                <span className="inline-flex items-center gap-0.5 text-[#228B22]">
                   TP {formatPrice(position.takeProfit, instrument.precision)}
                   <button
                     type="button"
-                    onClick={() => clearLevel("takeProfit")}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      clearLevel("takeProfit");
+                    }}
                     aria-label={`Remove take profit from ${position.symbol} position`}
-                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-gain"
+                    className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-[#228B22]"
                   >
                     <X className="h-2.5 w-2.5" aria-hidden="true" />
                   </button>
@@ -172,19 +199,20 @@ function PositionRow({
         <span
           className={cn(
             "inline-flex items-center gap-0.5 rounded px-1 font-mono text-[12px] font-bold tabular-nums",
-            positive ? "text-profit" : "text-loss",
-            flash === "flash-up" && "animate-flash-profit",
-            flash === "flash-down" && "animate-flash-loss",
+            toneClass,
           )}
         >
           <ChangeIcon className="h-3 w-3" aria-hidden="true" />
-          {formatMoney(pnl)}
+          {formatMoney(neutral ? 0 : pnl)}
         </span>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => onClose(position)}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClose(position);
+          }}
           disabled={pending}
           aria-label={`Close ${position.symbol} position`}
         >
@@ -197,14 +225,25 @@ function PositionRow({
 
 export function OpenPositions({
   onOpenTrade,
+  activeSymbol,
+  onSelectSymbol,
 }: {
   onOpenTrade?: () => void;
+  activeSymbol?: string;
+  onSelectSymbol?: (symbol: string) => void;
 } = {}) {
   const { quotes } = useMarketData();
   const { positions } = useAccount();
   const { closePosition } = useExecution();
   const [closing, setClosing] = useState<Position | null>(null);
   const [bulk, setBulk] = useState<BulkAction | null>(null);
+
+  function handleModify(position: Position) {
+    if (onSelectSymbol && activeSymbol && activeSymbol !== position.symbol) {
+      onSelectSymbol(position.symbol);
+    }
+    openPositionProtectionMenu(position.id);
+  }
 
   const closingQuote = closing ? quotes[closing.symbol] : null;
   const closingPrice =
@@ -346,6 +385,7 @@ export function OpenPositions({
                 key={position.id}
                 position={position}
                 onClose={setClosing}
+                onModify={handleModify}
               />
             ))}
           </div>

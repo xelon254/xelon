@@ -33,7 +33,10 @@ import {
 import { useAccount } from "@/lib/hooks/use-account";
 import { useExecution } from "@/lib/hooks/use-execution";
 import { useLocalStorage } from "@/lib/hooks/use-local-storage";
-import { useMarketCandles } from "@/lib/hooks/use-market-data";
+import {
+  useMarketCandles,
+  useMarketData,
+} from "@/lib/hooks/use-market-data";
 import {
   CANDLE_PALETTES,
   CHART_PALETTE_STORAGE_KEY,
@@ -68,18 +71,40 @@ import {
   setMarketDraftLevel,
   useMarketDraft,
 } from "@/lib/trading/market-draft";
-import type { ModifyPendingOrderRequest, Quote } from "@/lib/services/types";
-import { getInstrument } from "@/lib/mock/markets";
+import {
+  clearPositionProtectionPlacement,
+  openPositionProtectionMenu,
+  setPositionProtectionPlacementPrice,
+  usePositionProtection,
+} from "@/lib/trading/position-protection";
+import type {
+  ModifyPendingOrderRequest,
+  Quote,
+  Quotes,
+} from "@/lib/services/types";
+import { getInstrument, type Instrument } from "@/lib/mock/markets";
+import {
+  pipDistanceForSide,
+  positionPnl,
+  quoteToUsd,
+} from "@/lib/trading/calc";
 import {
   isStopLimitType,
   pendingOrderLabel,
   pendingOrderSide,
+  validateProtection,
 } from "@/lib/trading/orders";
 import {
   updatePendingDraftPrice,
   usePendingDraft,
 } from "@/lib/trading/pending-draft";
-import { cn, formatPrice, formatSignedPercent } from "@/lib/utils";
+import type { Position } from "@/lib/trading/types";
+import {
+  cn,
+  formatMoney,
+  formatPrice,
+  formatSignedPercent,
+} from "@/lib/utils";
 import { DrawingMenu } from "./drawing-menu";
 import { IndicatorMenu } from "./indicator-menu";
 
@@ -107,13 +132,12 @@ const timeframes = [
 type Timeframe = (typeof timeframes)[number];
 export type TimeframeLabel = Timeframe["label"];
 
-// MetaTrader 5 "Green on Black" defaults: bull/bar-up Lime, bear/bar-down and
-// stop levels Red.
+// Position and pending levels are dotted; only live Bid/Ask stay solid.
 const LINE_COLORS = {
-  buy: "#00FF00",
+  buy: "#228B22",
   sell: "#FF0000",
   stopLoss: "#FF0000",
-  takeProfit: "#00FF00",
+  takeProfit: "#228B22",
 } as const;
 
 export function TimeframeSelector({
@@ -347,6 +371,52 @@ const fieldLabels: Record<string, string> = {
   limitPrice: "Pending limit",
 };
 
+function formatSignedPips(pips: number): string {
+  if (!Number.isFinite(pips)) {
+    return "0";
+  }
+  const abs = Math.abs(pips);
+  const digits = abs >= 10 || Number.isInteger(abs) ? 0 : 1;
+  const text = abs.toFixed(digits);
+  if (pips > 0) {
+    return `+${text}`;
+  }
+  if (pips < 0) {
+    return `-${text}`;
+  }
+  return "0";
+}
+
+function formatSignedUsd(value: number): string {
+  if (Math.abs(value) < 0.005) {
+    return formatMoney(0);
+  }
+  return `${value > 0 ? "+" : "-"}${formatMoney(Math.abs(value))}`;
+}
+
+function protectionLineTitle(
+  position: Position,
+  field: "stopLoss" | "takeProfit",
+  price: number,
+  instrument: Instrument,
+  quotes: Quotes,
+): string {
+  const pips = pipDistanceForSide(
+    position.side,
+    position.openPrice,
+    price,
+    instrument.pipSize,
+  );
+  const pnl = positionPnl(
+    position,
+    price,
+    instrument.contractSize,
+    quoteToUsd(instrument, quotes),
+  );
+  const prefix = field === "takeProfit" ? "TP" : "SL";
+  return `${prefix} ${formatSignedPips(pips)} pips · ${formatSignedUsd(pnl)}`;
+}
+
 export function ChartPanel({
   symbol,
   quote,
@@ -370,11 +440,15 @@ export function ChartPanel({
   onDrawingNoteShapeChange,
 }: ChartPanelProps) {
   const instrument = getInstrument(symbol);
+  const { quotes } = useMarketData();
   const { positions, pendingOrders } = useAccount();
   const { modifyPosition, modifyPendingOrder, cancelPendingOrder } =
     useExecution();
   const draft = usePendingDraft();
   const marketDraft = useMarketDraft();
+  const protection = usePositionProtection();
+  const quotesRef = useRef(quotes);
+  quotesRef.current = quotes;
   const [localTimeframeLabel, setLocalTimeframeLabel] =
     useState<TimeframeLabel>("1h");
   const [localPaletteId, setLocalPaletteId] = useLocalStorage<CandlePaletteId>(
@@ -516,8 +590,24 @@ export function ChartPanel({
     granularity: timeframe.granularity,
   });
 
+  const activePlacement =
+    protection.placement &&
+    protection.placement.symbol === symbol &&
+    positions.some(
+      (position) => position.id === protection.placement?.positionId,
+    )
+      ? protection.placement
+      : null;
+
+  useEffect(() => {
+    if (activePlacement && activeDrawingTool) {
+      handleDrawingToolChange(null);
+    }
+  }, [activePlacement, activeDrawingTool]);
+
   const lines = useMemo<ChartLine[]>(() => {
     const overlays: ChartLine[] = [];
+    const currentQuotes = quotesRef.current;
 
     for (const position of positions) {
       if (position.symbol !== symbol) {
@@ -530,8 +620,8 @@ export function ChartPanel({
         price: position.openPrice,
         color: buy ? LINE_COLORS.buy : LINE_COLORS.sell,
         title: `${buy ? "BUY" : "SELL"} ${lots}`,
-        width: 2,
-        draggable: true,
+        dotted: true,
+        tappable: true,
         meta: {
           kind: "positionEntry",
           id: position.id,
@@ -539,28 +629,99 @@ export function ChartPanel({
           entryPrice: position.openPrice,
         },
       });
-      if (position.stopLoss !== undefined) {
+      const editingThisPosition =
+        activePlacement?.positionId === position.id;
+      if (
+        position.stopLoss !== undefined &&
+        !(editingThisPosition && activePlacement?.field === "stopLoss")
+      ) {
         overlays.push({
           key: `pos-${position.id}-sl`,
           price: position.stopLoss,
           color: LINE_COLORS.stopLoss,
-          title: `SL ${lots}`,
-          dashed: true,
+          title: protectionLineTitle(
+            position,
+            "stopLoss",
+            position.stopLoss,
+            instrument,
+            currentQuotes,
+          ),
+          titleForPrice: (nextPrice) =>
+            protectionLineTitle(
+              position,
+              "stopLoss",
+              nextPrice,
+              instrument,
+              quotesRef.current,
+            ),
+          dotted: true,
           draggable: true,
           removable: true,
           meta: { kind: "position", id: position.id, field: "stopLoss" },
         });
       }
-      if (position.takeProfit !== undefined) {
+      if (
+        position.takeProfit !== undefined &&
+        !(editingThisPosition && activePlacement?.field === "takeProfit")
+      ) {
         overlays.push({
           key: `pos-${position.id}-tp`,
           price: position.takeProfit,
           color: LINE_COLORS.takeProfit,
-          title: `TP ${lots}`,
-          dashed: true,
+          title: protectionLineTitle(
+            position,
+            "takeProfit",
+            position.takeProfit,
+            instrument,
+            currentQuotes,
+          ),
+          titleForPrice: (nextPrice) =>
+            protectionLineTitle(
+              position,
+              "takeProfit",
+              nextPrice,
+              instrument,
+              quotesRef.current,
+            ),
+          dotted: true,
           draggable: true,
           removable: true,
           meta: { kind: "position", id: position.id, field: "takeProfit" },
+        });
+      }
+    }
+
+    if (activePlacement) {
+      const target = positions.find(
+        (position) => position.id === activePlacement.positionId,
+      );
+      if (target) {
+        const field = activePlacement.field;
+        overlays.push({
+          key: `pos-${target.id}-starter`,
+          price: activePlacement.price,
+          color:
+            field === "takeProfit"
+              ? LINE_COLORS.takeProfit
+              : LINE_COLORS.stopLoss,
+          title: protectionLineTitle(
+            target,
+            field,
+            activePlacement.price,
+            instrument,
+            currentQuotes,
+          ),
+          titleForPrice: (nextPrice) =>
+            protectionLineTitle(
+              target,
+              field,
+              nextPrice,
+              instrument,
+              quotesRef.current,
+            ),
+          dotted: true,
+          draggable: true,
+          meta: { kind: "positionProtection", id: target.id, field },
         });
       }
     }
@@ -579,7 +740,7 @@ export function ChartPanel({
         price: order.triggerPrice,
         color: sideColor,
         title: label,
-        dashed: true,
+        dotted: true,
         draggable: true,
         removable: true,
         meta: {
@@ -594,7 +755,7 @@ export function ChartPanel({
           price: order.limitPrice,
           color: sideColor,
           title: `${label} limit`,
-          dashed: true,
+          dotted: true,
           draggable: true,
           removable: true,
           meta: {
@@ -610,7 +771,7 @@ export function ChartPanel({
           price: order.stopLoss,
           color: LINE_COLORS.stopLoss,
           title: `SL ${order.lots.toFixed(2)}`,
-          dashed: true,
+          dotted: true,
           draggable: true,
           removable: true,
           meta: { kind: "pending", id: order.id, field: "stopLoss" },
@@ -622,7 +783,7 @@ export function ChartPanel({
           price: order.takeProfit,
           color: LINE_COLORS.takeProfit,
           title: `TP ${order.lots.toFixed(2)}`,
-          dashed: true,
+          dotted: true,
           draggable: true,
           removable: true,
           meta: { kind: "pending", id: order.id, field: "takeProfit" },
@@ -641,7 +802,7 @@ export function ChartPanel({
         price: draft.triggerPrice,
         color: sideColor,
         title: `${label} preview`,
-        dashed: true,
+        dotted: true,
         draggable: true,
         meta: { kind: "draft", field: "triggerPrice" },
       });
@@ -651,7 +812,7 @@ export function ChartPanel({
           price: draft.limitPrice,
           color: sideColor,
           title: `${label} limit preview`,
-          dashed: true,
+          dotted: true,
           draggable: true,
           meta: { kind: "draft", field: "limitPrice" },
         });
@@ -665,7 +826,7 @@ export function ChartPanel({
         price: marketDraft.price,
         color: buy ? LINE_COLORS.buy : LINE_COLORS.sell,
         title: `${buy ? "BUY" : "SELL"} preview`,
-        width: 2,
+        dotted: true,
         draggable: true,
         meta: {
           kind: "marketEntry",
@@ -679,7 +840,7 @@ export function ChartPanel({
           price: marketDraft.stopLoss,
           color: LINE_COLORS.stopLoss,
           title: "SL preview",
-          dashed: true,
+          dotted: true,
           draggable: true,
           removable: true,
           meta: { kind: "marketProtection", field: "stopLoss" },
@@ -691,7 +852,7 @@ export function ChartPanel({
           price: marketDraft.takeProfit,
           color: LINE_COLORS.takeProfit,
           title: "TP preview",
-          dashed: true,
+          dotted: true,
           draggable: true,
           removable: true,
           meta: { kind: "marketProtection", field: "takeProfit" },
@@ -700,7 +861,21 @@ export function ChartPanel({
     }
 
     return overlays;
-  }, [positions, pendingOrders, symbol, draft, marketDraft]);
+  }, [
+    positions,
+    pendingOrders,
+    symbol,
+    draft,
+    marketDraft,
+    activePlacement,
+    instrument,
+  ]);
+
+  function handleLineTap(meta: ChartLineMeta) {
+    if (meta.kind === "positionEntry") {
+      openPositionProtectionMenu(meta.id);
+    }
+  }
 
   function handleLineChange(meta: ChartLineMeta, price: number): boolean {
     if (meta.kind === "draft") {
@@ -711,29 +886,109 @@ export function ChartPanel({
       setMarketDraftLevel(meta.field, price);
       return true;
     }
-    if (meta.kind !== "position" && meta.kind !== "pending") {
+    if (meta.kind === "positionProtection") {
+      const target = positions.find((position) => position.id === meta.id);
+      if (!target) {
+        return false;
+      }
+      const referencePrice =
+        target.side === "buy" ? quote.bid : quote.ask;
+      const error = validateProtection(
+        target.side,
+        referencePrice,
+        meta.field === "stopLoss" ? price : target.stopLoss ?? null,
+        meta.field === "takeProfit" ? price : target.takeProfit ?? null,
+      );
+      if (error) {
+        toast.error(error);
+        return false;
+      }
+      const targetInstrument = getInstrument(target.symbol);
+      const previousPrice =
+        activePlacement?.positionId === target.id &&
+        activePlacement.field === meta.field
+          ? activePlacement.price
+          : price;
+      setPositionProtectionPlacementPrice(price);
+      void modifyPosition(
+        target.id,
+        meta.field === "stopLoss"
+          ? { stopLoss: price }
+          : { takeProfit: price },
+      ).then((result) => {
+        if (!result.ok) {
+          setPositionProtectionPlacementPrice(previousPrice);
+          toast.error(result.message ?? "The level could not be updated.");
+          return;
+        }
+        clearPositionProtectionPlacement();
+        toast.success(`${fieldLabels[meta.field]} updated`, {
+          description: protectionLineTitle(
+            target,
+            meta.field,
+            price,
+            targetInstrument,
+            quotesRef.current,
+          ),
+        });
+      });
+      return true;
+    }
+    if (meta.kind === "position") {
+      const target = positions.find((position) => position.id === meta.id);
+      if (!target) {
+        return false;
+      }
+      const referencePrice =
+        target.side === "buy" ? quote.bid : quote.ask;
+      const error = validateProtection(
+        target.side,
+        referencePrice,
+        meta.field === "stopLoss" ? price : target.stopLoss ?? null,
+        meta.field === "takeProfit" ? price : target.takeProfit ?? null,
+      );
+      if (error) {
+        toast.error(error);
+        return false;
+      }
+      const targetInstrument = getInstrument(target.symbol);
+      void modifyPosition(
+        target.id,
+        meta.field === "stopLoss"
+          ? { stopLoss: price }
+          : { takeProfit: price },
+      ).then((result) => {
+        if (!result.ok) {
+          toast.error(result.message ?? "The level could not be updated.");
+          return;
+        }
+        toast.success(`${fieldLabels[meta.field]} updated`, {
+          description: protectionLineTitle(
+            target,
+            meta.field,
+            price,
+            targetInstrument,
+            quotesRef.current,
+          ),
+        });
+      });
+      return true;
+    }
+    if (meta.kind !== "pending") {
       return true;
     }
 
-    const pending =
-      meta.kind === "position"
-        ? modifyPosition(
-            meta.id,
-            meta.field === "stopLoss"
-              ? { stopLoss: price }
-              : { takeProfit: price },
-          )
-        : modifyPendingOrder(meta.id, pendingPatch(meta.field, price));
-
-    void pending.then((result) => {
-      if (!result.ok) {
-        toast.error(result.message ?? "The level could not be updated.");
-        return;
-      }
-      toast.success(`${fieldLabels[meta.field]} updated`, {
-        description: formatPrice(price, instrument.precision),
-      });
-    });
+    void modifyPendingOrder(meta.id, pendingPatch(meta.field, price)).then(
+      (result) => {
+        if (!result.ok) {
+          toast.error(result.message ?? "The level could not be updated.");
+          return;
+        }
+        toast.success(`${fieldLabels[meta.field]} updated`, {
+          description: formatPrice(price, instrument.precision),
+        });
+      },
+    );
     return true;
   }
 
@@ -745,6 +1000,7 @@ export function ChartPanel({
     if (
       meta.kind === "draft" ||
       meta.kind === "positionEntry" ||
+      meta.kind === "positionProtection" ||
       meta.kind === "marketEntry"
     ) {
       return;
@@ -820,6 +1076,19 @@ export function ChartPanel({
       lines={lines}
       onLineChange={handleLineChange}
       onLineDelete={handleLineDelete}
+      onLineTap={handleLineTap}
+      placementHint={
+        activePlacement
+          ? `Drag the ${
+              activePlacement.field === "takeProfit"
+                ? "take profit"
+                : "stop loss"
+            } line to a price · release to save`
+          : null
+      }
+      onCancelPlacement={
+        activePlacement ? clearPositionProtectionPlacement : undefined
+      }
       locked={locked}
       fill={variant === "terminal"}
       drawings={activeDrawings}

@@ -51,6 +51,7 @@ import {
 
 export type ChartLineMeta =
   | { kind: "position"; id: string; field: "stopLoss" | "takeProfit" }
+  | { kind: "positionProtection"; id: string; field: "stopLoss" | "takeProfit" }
   | {
       kind: "pending";
       id: string;
@@ -61,10 +62,7 @@ export type ChartLineMeta =
   | { kind: "marketEntry"; side: TradeSide; price: number }
   | { kind: "marketProtection"; field: "stopLoss" | "takeProfit" };
 
-type AnchorMeta = Extract<
-  ChartLineMeta,
-  { kind: "positionEntry" | "marketEntry" }
->;
+type AnchorMeta = Extract<ChartLineMeta, { kind: "marketEntry" }>;
 
 type ProtectionField = "stopLoss" | "takeProfit";
 
@@ -73,10 +71,12 @@ export type ChartLine = {
   price: number;
   color: string;
   title: string;
-  dashed?: boolean;
+  dotted?: boolean;
   width?: 1 | 2 | 3 | 4;
   draggable?: boolean;
+  tappable?: boolean;
   removable?: boolean;
+  titleForPrice?: (price: number) => string;
   meta?: ChartLineMeta;
 };
 
@@ -93,8 +93,13 @@ type PriceChartProps = {
   lines?: ChartLine[];
   /** Return false to snap the dragged line back to its original price. */
   onLineChange?: (meta: ChartLineMeta, price: number) => boolean | void;
+  /** Fired when the user taps a tappable line (e.g. an open-position entry). */
+  onLineTap?: (meta: ChartLineMeta) => void;
   /** Fired when the user picks Remove from a line's press menu. */
   onLineDelete?: (meta: ChartLineMeta) => void;
+  /** Instruction shown while a position TP/SL starter line is active. */
+  placementHint?: string | null;
+  onCancelPlacement?: () => void;
   /** Freeze chart pan/zoom (drawer open) while keeping line dragging active. */
   locked?: boolean;
   /** Fill the parent height without the card's minimum height. */
@@ -162,6 +167,7 @@ type DragState = {
   key: string;
   price: number;
   originalPrice: number;
+  draggable: boolean;
   anchor: AnchorMeta | null;
   field: ProtectionField | null;
   startX: number;
@@ -182,9 +188,9 @@ const CLICK_SLOP_PX = 4;
 // Bid line forest green (matches candle up color), Ask line red.
 const BID_LINE_COLOR = "#228B22";
 const ASK_LINE_COLOR = "#FF0000";
-// MT5 stop levels (SL/TP previews): Red / Lime.
+// MT5 stop levels (SL/TP previews): Red / forest green like the candles.
 const STOP_LINE_COLOR = "#FF0000";
-const TARGET_LINE_COLOR = "#00FF00";
+const TARGET_LINE_COLOR = "#228B22";
 
 const NO_INDICATORS: IndicatorConfig[] = [];
 const NO_DRAWINGS: ChartDrawing[] = [];
@@ -297,14 +303,14 @@ function mergeLiveCandle(
 }
 
 function anchorMetaOf(meta?: ChartLineMeta): AnchorMeta | null {
-  if (meta?.kind === "positionEntry" || meta?.kind === "marketEntry") {
+  if (meta?.kind === "marketEntry") {
     return meta;
   }
   return null;
 }
 
 function anchorPriceOf(anchor: AnchorMeta): number {
-  return anchor.kind === "positionEntry" ? anchor.entryPrice : anchor.price;
+  return anchor.price;
 }
 
 function protectionFieldFor(
@@ -317,7 +323,7 @@ function protectionFieldFor(
 }
 
 function removeLabel(meta: ChartLineMeta): string {
-  if (meta.kind === "position") {
+  if (meta.kind === "position" || meta.kind === "positionProtection") {
     return meta.field === "stopLoss" ? "Remove stop loss" : "Remove take profit";
   }
   if (meta.kind === "pending") {
@@ -343,7 +349,10 @@ export function PriceChart({
   indicators = NO_INDICATORS,
   lines = [],
   onLineChange,
+  onLineTap,
   onLineDelete,
+  placementHint = null,
+  onCancelPlacement,
   locked = false,
   fill = false,
   drawings = NO_DRAWINGS,
@@ -369,7 +378,10 @@ export function PriceChart({
   const previewLineRef = useRef<IPriceLine | null>(null);
   const precisionRef = useRef(precision);
   const onLineChangeRef = useRef(onLineChange);
+  const onLineTapRef = useRef(onLineTap);
   const onLineDeleteRef = useRef(onLineDelete);
+  const placementHintRef = useRef(placementHint);
+  const onCancelPlacementRef = useRef(onCancelPlacement);
   const candlesRef = useRef(candles);
   const drawingPrimitiveRef = useRef<ChartDrawingsPrimitive | null>(null);
   const drawingsRef = useRef(drawings);
@@ -440,7 +452,10 @@ export function PriceChart({
 
   precisionRef.current = precision;
   onLineChangeRef.current = onLineChange;
+  onLineTapRef.current = onLineTap;
   onLineDeleteRef.current = onLineDelete;
+  placementHintRef.current = placementHint;
+  onCancelPlacementRef.current = onCancelPlacement;
   candlesRef.current = candles;
   timeAxisRef.current = {
     firstTime: candles[0]?.time ?? 0,
@@ -600,6 +615,12 @@ export function PriceChart({
           resetDrawingTool();
           return;
         }
+        if (placementHintRef.current && onCancelPlacementRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancelPlacementRef.current();
+          return;
+        }
         if (selectedDrawingIdRef.current) {
           event.preventDefault();
           event.stopPropagation();
@@ -649,7 +670,7 @@ export function PriceChart({
     const chrome = dark
       ? {
           text: "#C8D2E4",
-          grid: "rgba(38, 52, 82, 0.7)",
+          grid: "rgba(122, 144, 184, 0.42)",
           border: "#263350",
           crosshair: "rgba(200, 210, 228, 0.5)",
           labelBackground: "#263350",
@@ -657,7 +678,7 @@ export function PriceChart({
         }
       : {
           text: "#454545",
-          grid: "rgba(10, 10, 10, 0.1)",
+          grid: "rgba(15, 23, 42, 0.16)",
           border: "#D4D4D4",
           crosshair: "rgba(69, 69, 69, 0.45)",
           labelBackground: "#D4D4D4",
@@ -685,11 +706,11 @@ export function PriceChart({
       grid: {
         vertLines: {
           color: chrome.grid,
-          style: LineStyle.SparseDotted,
+          style: LineStyle.Dotted,
         },
         horzLines: {
           color: chrome.grid,
-          style: LineStyle.SparseDotted,
+          style: LineStyle.Dotted,
         },
       },
       rightPriceScale: {
@@ -909,7 +930,7 @@ export function PriceChart({
       capturePointer(event.pointerId);
     }
 
-    function findDraggableAt(y: number) {
+    function findInteractiveAt(y: number) {
       const currentSeries = seriesRef.current;
       if (!currentSeries) {
         return null;
@@ -920,7 +941,10 @@ export function PriceChart({
       }
       let best: { entry: OverlayEntry; distance: number } | null = null;
       for (const entry of overlaysRef.current.values()) {
-        if (!entry.line.draggable || !entry.line.meta) {
+        if (
+          (!entry.line.draggable && !entry.line.tappable) ||
+          !entry.line.meta
+        ) {
           continue;
         }
         const lineY = currentSeries.priceToCoordinate(entry.price);
@@ -950,7 +974,7 @@ export function PriceChart({
           price,
           color,
           lineWidth: 1,
-          lineStyle: LineStyle.Dashed,
+          lineStyle: LineStyle.Dotted,
           axisLabelVisible: true,
           title,
         });
@@ -981,7 +1005,7 @@ export function PriceChart({
         shouldCapture = isWithinMainPane(localX, localY);
       } else if (isWithinMainPane(localX, localY)) {
         const currentSeries = seriesRef.current;
-        if (findDraggableAt(localY)) {
+        if (findInteractiveAt(localY)) {
           shouldCapture = true;
         } else if (currentSeries && drawingsRef.current.length > 0) {
           shouldCapture = Boolean(
@@ -1041,7 +1065,7 @@ export function PriceChart({
         return;
       }
 
-      const entry = findDraggableAt(localY);
+      const entry = findInteractiveAt(localY);
       if (entry) {
         event.preventDefault();
         event.stopPropagation();
@@ -1053,6 +1077,7 @@ export function PriceChart({
           key: entry.line.key,
           price: entry.price,
           originalPrice: entry.price,
+          draggable: Boolean(entry.line.draggable),
           anchor: anchorMetaOf(entry.line.meta),
           field: null,
           startX: event.clientX,
@@ -1062,7 +1087,7 @@ export function PriceChart({
           moved: false,
         };
         capturePointer(event.pointerId);
-        container!.style.cursor = "grabbing";
+        container!.style.cursor = entry.line.draggable ? "grabbing" : "pointer";
         return;
       }
 
@@ -1226,8 +1251,11 @@ export function PriceChart({
           container!.style.cursor = "crosshair";
           return;
         }
-        if (findDraggableAt(y)) {
-          container!.style.cursor = "ns-resize";
+        const interactive = findInteractiveAt(y);
+        if (interactive) {
+          container!.style.cursor = interactive.line.draggable
+            ? "ns-resize"
+            : "pointer";
           return;
         }
         const hit =
@@ -1263,6 +1291,9 @@ export function PriceChart({
         return;
       }
       drag.moved = true;
+      if (!drag.draggable) {
+        return;
+      }
       const raw = currentSeries.coordinateToPrice(y);
       if (raw === null) {
         return;
@@ -1285,7 +1316,12 @@ export function PriceChart({
       const entry = overlaysRef.current.get(drag.key);
       if (entry) {
         entry.price = next;
-        entry.api.applyOptions({ price: next });
+        entry.api.applyOptions({
+          price: next,
+          ...(entry.line.titleForPrice
+            ? { title: entry.line.titleForPrice(next) }
+            : {}),
+        });
       }
     }
 
@@ -1307,6 +1343,21 @@ export function PriceChart({
           liveDrawingRef.current = null;
           drawingPrimitiveRef.current?.setLiveDrawing(null);
           container!.style.cursor = "";
+        }
+        const drag = draggingRef.current;
+        if (drag) {
+          draggingRef.current = null;
+          clearPreview();
+          releasePointer(event.pointerId);
+          container!.style.cursor = "";
+          const entry = overlaysRef.current.get(drag.key);
+          if (entry) {
+            entry.price = drag.originalPrice;
+            entry.api.applyOptions({
+              price: drag.originalPrice,
+              title: entry.line.title,
+            });
+          }
         }
         return;
       }
@@ -1401,17 +1452,19 @@ export function PriceChart({
           drag.field &&
           Math.abs(drag.price - anchorPriceOf(drag.anchor)) > 1e-9
         ) {
-          const derived: ChartLineMeta =
-            drag.anchor.kind === "positionEntry"
-              ? { kind: "position", id: drag.anchor.id, field: drag.field }
-              : { kind: "marketProtection", field: drag.field };
+          const derived: ChartLineMeta = {
+            kind: "marketProtection",
+            field: drag.field,
+          };
           onLineChangeRef.current?.(derived, drag.price);
         }
         return;
       }
 
       if (!drag.moved) {
-        if (entry?.line.removable && entry.line.meta) {
+        if (entry?.line.tappable && entry.line.meta) {
+          onLineTapRef.current?.(entry.line.meta);
+        } else if (entry?.line.removable && entry.line.meta) {
           const width = container!.clientWidth;
           const height = container!.clientHeight;
           setMenu({
@@ -1430,7 +1483,10 @@ export function PriceChart({
         const accepted = onLineChangeRef.current?.(entry.line.meta, drag.price);
         if (accepted === false) {
           entry.price = drag.originalPrice;
-          entry.api.applyOptions({ price: drag.originalPrice });
+          entry.api.applyOptions({
+            price: drag.originalPrice,
+            title: entry.line.title,
+          });
         }
       }
     }
@@ -1564,7 +1620,7 @@ export function PriceChart({
         price: line.price,
         color: line.color,
         lineWidth: line.width ?? 1,
-        lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
+        lineStyle: line.dotted ? LineStyle.Dotted : LineStyle.Solid,
         axisLabelVisible: true,
         title: line.title,
       });
@@ -1876,7 +1932,23 @@ export function PriceChart({
           ))}
         </div>
       ) : null}
-      {drawingTool ? (
+      {placementHint ? (
+        <div
+          data-line-action
+          className="absolute bottom-8 left-1/2 z-20 flex w-max max-w-[calc(100%-16px)] -translate-x-1/2 select-none items-center gap-2 rounded-full border border-primary/40 bg-background/90 px-3 py-1 text-center text-[10px] font-bold leading-4 text-foreground shadow-[0_4px_18px_rgba(0,0,0,0.35)] backdrop-blur-sm"
+        >
+          <span>{placementHint}</span>
+          {onCancelPlacement ? (
+            <button
+              type="button"
+              onClick={onCancelPlacement}
+              className="shrink-0 rounded-full border border-line bg-panel-soft px-2 py-0.5 text-[9px] font-bold text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Cancel
+            </button>
+          ) : null}
+        </div>
+      ) : drawingTool ? (
         <div className="pointer-events-none absolute bottom-8 left-1/2 z-20 w-max max-w-[calc(100%-16px)] -translate-x-1/2 select-none rounded-full border border-primary/40 bg-background/90 px-3 py-1 text-center text-[10px] font-bold leading-4 text-foreground shadow-[0_4px_18px_rgba(0,0,0,0.35)] backdrop-blur-sm">
           {drawingHintFor(drawingTool, hasDraft)}
         </div>
