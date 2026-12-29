@@ -10,6 +10,8 @@ const defaultTitle = "Xelon Market — Trade the world's markets";
 const defaultDescription =
   "Trade forex, metals, crypto, and synthetic indices on Xelon Market — zero spreads, leverage up to 1:Unlimited, and instant execution from one focused workspace.";
 const shareImageAlt = "Xelon Market — trade, invest, grow";
+const shareDescription =
+  "Trade forex, metals, crypto & synthetics — zero spreads, instant execution.";
 
 export const metadata: Metadata = {
   title: {
@@ -23,10 +25,11 @@ export const metadata: Metadata = {
   ),
   openGraph: {
     type: "website",
+    url: "/",
     siteName: "Xelon Market",
     locale: "en_US",
     title: defaultTitle,
-    description: defaultDescription,
+    description: shareDescription,
     images: [
       {
         url: "/brand/xelon-market-og.jpg",
@@ -40,7 +43,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: defaultTitle,
-    description: defaultDescription,
+    description: shareDescription,
     images: [
       {
         url: "/brand/xelon-market-og.jpg",
