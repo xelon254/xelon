@@ -6,8 +6,35 @@ import { getRequestOrigin } from "@/lib/auth/paths";
 import { getSupabaseEnv } from "./config";
 
 const AUTH_ROUTES = new Set(["/login", "/signup"]);
+const PUBLIC_PATHS = new Set([
+  "/",
+  "/forgot-password",
+  "/reset-password",
+  "/health",
+  "/api/quotes",
+  "/api/candles",
+  "/api/callbacks/payhero",
+  "/api/webhooks/nowpayments",
+  "/api/payments/reconcile-pending",
+  "/auth/callback",
+  "/auth/signout",
+]);
+
+function isPublicPath(pathname: string): boolean {
+  return (
+    PUBLIC_PATHS.has(pathname) ||
+    pathname === "/legal" ||
+    pathname.startsWith("/legal/")
+  );
+}
 
 export async function updateSession(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+
+  if (isPublicPath(pathname)) {
+    return NextResponse.next();
+  }
+
   const env = getSupabaseEnv();
 
   // Allow the public site to run before Supabase keys are added.
@@ -39,7 +66,6 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname, search } = request.nextUrl;
   const isDashboard = pathname.startsWith("/dashboard");
   const isAdmin = pathname.startsWith("/admin");
 

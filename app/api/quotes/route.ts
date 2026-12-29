@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { isKnownSymbol } from "@/lib/mock/markets";
-import { createClient } from "@/lib/supabase/server";
+import { getPublicSupabaseClient } from "@/lib/supabase/public";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +17,7 @@ type QuoteRow = {
  * live orders and build the candles.
  */
 export async function GET() {
-  const supabase = await createClient();
+  const supabase = getPublicSupabaseClient();
   const { data, error } = await supabase
     .from("market_quotes")
     .select("symbol, bid, ask, change_pct");

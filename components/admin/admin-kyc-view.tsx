@@ -52,9 +52,9 @@ export type AdminKycRow = {
   id: string;
   email: string;
   status: "pending" | "approved" | "rejected";
-  fullName: string;
-  idNumber: string;
-  dateOfBirth: string;
+  fullName: string | null;
+  idNumber: string | null;
+  dateOfBirth: string | null;
   rejectReason: string | null;
   createdAt: string;
   reviewedAt: string | null;
@@ -78,7 +78,10 @@ const dobFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-function formatDob(value: string): string {
+function formatDob(value: string | null): string {
+  if (!value) {
+    return "Removed";
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value || "—";
   }
@@ -195,6 +198,13 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
     setUrlsNote(null);
     setUrlsLoading(false);
     setActionBusy(null);
+
+    if (row.status !== "pending" && row.fullName === null) {
+      setUrlsNote(
+        "Personal details and documents were removed by the retention cleanup.",
+      );
+      return;
+    }
 
     if (row.status === "approved") {
       setUrlsNote("Documents were deleted automatically after approval.");
@@ -348,10 +358,10 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell>
                       <p className="text-[12.5px] font-bold">
-                        {row.fullName}
+                        {row.fullName ?? "Personal details removed"}
                       </p>
                       <p className="font-mono text-[11px] text-muted-foreground">
-                        {row.idNumber} · DOB {formatDob(row.dateOfBirth)}
+                        {row.idNumber ?? "—"} · DOB {formatDob(row.dateOfBirth)}
                       </p>
                     </TableCell>
                     <TableCell>
@@ -405,11 +415,13 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                     <TableCell className="text-[12px]">{row.email}</TableCell>
                     <TableCell>
                       <p className="text-[12.5px] font-bold">
-                        {row.fullName}
+                        {row.fullName ?? "Personal details removed"}
                       </p>
-                      <p className="font-mono text-[11px] text-muted-foreground">
-                        {row.idNumber}
-                      </p>
+                      {row.idNumber ? (
+                        <p className="font-mono text-[11px] text-muted-foreground">
+                          {row.idNumber}
+                        </p>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={row.status} />
@@ -466,14 +478,16 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                   <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                     Applicant name
                   </p>
-                  <p className="mt-0.5 font-bold">{reviewTarget.fullName}</p>
+                  <p className="mt-0.5 font-bold">
+                    {reviewTarget.fullName ?? "Personal details removed"}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                     National ID number
                   </p>
                   <p className="mt-0.5 font-mono font-bold">
-                    {reviewTarget.idNumber}
+                    {reviewTarget.idNumber ?? "Removed"}
                   </p>
                 </div>
                 <div>
@@ -499,7 +513,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
                   <p className="text-sm font-bold">Documents</p>
                   <p className="text-[10px] text-muted-foreground">
                     Only signed-in admins can open these files. Files are
-                    deleted automatically on approval.
+                    deleted on approval and by the daily retention cleanup.
                   </p>
                 </div>
 
@@ -689,7 +703,7 @@ export function AdminKycView({ rows }: { rows: AdminKycRow[] }) {
             <DialogTitle>Reject this verification?</DialogTitle>
             <DialogDescription>
               {rejectTarget
-                ? `${rejectTarget.email} · ${rejectTarget.fullName}. The user can resubmit after fixing the issue; withdrawals stay locked meanwhile.`
+                ? `${rejectTarget.email} · ${rejectTarget.fullName ?? "Applicant"}. The user can resubmit after fixing the issue; withdrawals stay locked meanwhile.`
                 : undefined}
             </DialogDescription>
           </DialogHeader>

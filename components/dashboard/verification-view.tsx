@@ -56,8 +56,8 @@ const DOC_KINDS: KycDocKind[] = ["front", "back", "selfie"];
 type SubmissionSummary = {
   id: string;
   status: string;
-  full_name: string;
-  id_number: string;
+  full_name: string | null;
+  id_number: string | null;
   created_at: string;
   reviewed_at: string | null;
   reject_reason: string | null;
@@ -938,7 +938,7 @@ export function VerificationView() {
               >
                 <div className="min-w-0">
                   <p className="text-[13px] font-bold">
-                    National ID · {item.full_name}
+                    National ID · {item.full_name ?? "Details removed"}
                   </p>
                   <p className="text-[10px] text-muted-foreground">
                     Submitted {formatDateTime(item.created_at)}

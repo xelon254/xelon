@@ -18,9 +18,9 @@ type KycSubmissionRow = {
   id: string;
   user_id: string;
   status: "pending" | "approved" | "rejected";
-  full_name: string;
-  id_number: string;
-  date_of_birth: string;
+  full_name: string | null;
+  id_number: string | null;
+  date_of_birth: string | null;
   reject_reason: string | null;
   created_at: string;
   reviewed_at: string | null;

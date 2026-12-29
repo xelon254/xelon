@@ -103,9 +103,14 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
   useEffect(() => {
     let cancelled = false;
     let timer: number | null = null;
+    let inFlight = false;
     setLoading(services.mode === "live");
 
     const load = (initial: boolean) => {
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
       services.marketData
         .fetchCandles({
           symbol,
@@ -127,20 +132,35 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
           // Keep the deterministic fallback candles.
         })
         .finally(() => {
+          inFlight = false;
           if (cancelled || !initial) {
             return;
           }
           setLoading(false);
           if (services.mode === "live") {
-            timer = window.setInterval(() => load(false), 5000);
+            // Current candle updates come from the live quote stream; fetch
+            // closed history less often and pause while the tab is hidden.
+            timer = window.setInterval(() => {
+              if (document.visibilityState === "visible") {
+                load(false);
+              }
+            }, 15_000);
           }
         });
     };
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        load(false);
+      }
+    };
+
     load(true);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (timer !== null) {
         window.clearInterval(timer);
       }

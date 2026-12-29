@@ -12,8 +12,12 @@ export function FundStatusWatcher() {
 
   useFundStatusToasts(requests, ready);
 
+  const hasPendingRequests = requests.some(
+    (request) => request.status === "pending",
+  );
+
   useEffect(() => {
-    if (mode !== "live") {
+    if (mode !== "live" || !hasPendingRequests) {
       return;
     }
     const tick = () => {
@@ -27,7 +31,7 @@ export function FundStatusWatcher() {
       window.clearInterval(interval);
       window.removeEventListener("focus", tick);
     };
-  }, [mode, refresh]);
+  }, [mode, hasPendingRequests, refresh]);
 
   return null;
 }

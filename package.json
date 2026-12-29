@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "payments:reconciler": "node scripts/payments-reconciler.mjs",
+    "kyc:cleanup": "node scripts/kyc-cleanup.mjs",
     "predev": "node scripts/prepare-kyc-assets.mjs",
     "prebuild": "node scripts/prepare-kyc-assets.mjs"
   },

@@ -380,10 +380,20 @@ Live trading and withdrawals are blocked until an admin approves the account hol
 1. The user opens **Verification** in the dashboard sidebar (or from the wallet banner / withdraw modal) and submits their full name, National ID number, date of birth, photos of the front and back of the National ID, and a selfie.
 2. Photos can be uploaded from the gallery or taken with the phone camera (`capture` input), and are checked in the browser before upload ([`lib/kyc/scan.ts`](lib/kyc/scan.ts)): resolution, brightness, contrast, and sharpness across all three; OCR readability checks for a National ID on the front and back (deliberately lenient — any ID keyword, readable text chunk, or ID-like number passes, plus a warning if the ID number is not found in the OCR text); face detection on the selfie (one clear, large-enough face). Images are re-encoded to JPEG, which strips EXIF/GPS metadata. The scanner models are self-hosted from `public/vendor` (copied from `node_modules` by `scripts/prepare-kyc-assets.mjs` on `predev` / `prebuild`), so no CDN is used.
 3. [`app/api/kyc/route.ts`](app/api/kyc/route.ts) re-checks the uploaded JPEGs on the server (dimensions, image stats via `jpeg-js`), rejects ID numbers already used by another account, and blocks duplicate images (SHA-256 and perceptual hash) across accounts. A `pending` row is created in `kyc_submissions` (one open submission per user) and the JPEG bytes are stored privately in `kyc_documents` (RLS enabled, no client policies).
-4. Admins review submissions at `/admin/kyc`, open the ID photos through `/api/admin/kyc/[id]/kind` (admin-checked, `Cache-Control: private, no-store`), see the client and server check results, and approve or reject with a preset reason and optional note. Rejected users see the reason on the Verification page and can resubmit. Approving deletes the stored JPEGs automatically; rejected submissions can be purged with **Delete files**, and a user's older documents are deleted when they resubmit. The submission record (hashes, checks, review metadata) is kept.
+4. Admins review submissions at `/admin/kyc`, open the ID photos through `/api/admin/kyc/[id]/kind` (admin-checked, `Cache-Control: private, no-store`), see the client and server check results, and approve or reject with a preset reason and optional note. Rejected users see the reason on the Verification page and can resubmit. Approving deletes the stored JPEGs automatically; rejected submissions can be purged with **Delete files**, and a user's older documents are deleted when they resubmit.
 5. [`review_kyc_submission`](supabase/kyc.sql) updates the submission and `profiles.kyc_status` / `kyc_reason` / `kyc_reviewed_at` in one transaction (and removes `kyc_documents` on approval). The `withdrawal_requests` insert policy calls `has_approved_kyc()`, so withdrawals are also blocked at the database level, not just in the UI. The live trading RPCs call `has_approved_kyc()` too, so opening or modifying live orders is blocked until approval while closing positions, SL/TP, and cancelling pending orders remain available.
+6. [`scripts/kyc-cleanup.mjs`](scripts/kyc-cleanup.mjs) runs the daily retention cleanup through `cleanup_kyc_retention()` from [`supabase/kyc-retention.sql`](supabase/kyc-retention.sql). For approved/rejected submissions older than `KYC_RETENTION_HOURS` (default 24), it deletes remaining document bytes and clears readable PII (`full_name`, `id_number`, `date_of_birth`), scan checks, rejection reason text and old profile rejection reasons. Status, timestamps, document hashes and `id_number_hash` stay for history and cross-account duplicate protection. The ID number is HMAC-hashed with `KYC_ID_HASH_SECRET` (falling back to `SUPABASE_SERVICE_ROLE_KEY`); keep that secret stable. The script backfills hashes for existing rows before redacting. Admin and Verification history UI show “Personal details removed” for redacted records.
 
-Run [`supabase/kyc.sql`](supabase/kyc.sql) once (before `live-trading.sql`, since the trading RPCs depend on `has_approved_kyc()`; after `fund-flows.sql`, and re-run it if `fund-flows.sql` is re-run, because that file recreates the withdrawal policies). It adds the profile KYC columns and a trigger that only lets admins change them, `kyc_submissions`, `kyc_documents`, `has_approved_kyc()`, and the `review_kyc_submission` RPC. Documents live in Postgres because this self-hosted stack does not run the Supabase Storage service. Set `SUPABASE_SERVICE_ROLE_KEY` on the server (already required for admin user tools) for uploads and document previews. After pulling this feature, run `npm install` to install the scanner packages (`tesseract.js`, `@tesseract.js-data/eng`, `@vladmandic/face-api`, `jpeg-js`).
+Run [`supabase/kyc.sql`](supabase/kyc.sql) once (before `live-trading.sql`, since the trading RPCs depend on `has_approved_kyc()`; after `fund-flows.sql`, and re-run it if `fund-flows.sql` is re-run, because that file recreates the withdrawal policies). That file adds the profile KYC columns and a trigger that only lets admins change them, `kyc_submissions`, `kyc_documents`, `has_approved_kyc()`, and the `review_kyc_submission` RPC. Then run [`supabase/kyc-retention.sql`](supabase/kyc-retention.sql) once to add `id_number_hash`, nullable PII columns and the cleanup RPC. Documents live in Postgres because this self-hosted stack does not run the Supabase Storage service. Set `SUPABASE_SERVICE_ROLE_KEY` on the server (already required for admin user tools) for uploads and document previews. After pulling this feature, run `npm install` to install the scanner packages (`tesseract.js`, `@tesseract.js-data/eng`, `@vladmandic/face-api`, `jpeg-js`).
+
+For public market data, run [`supabase/public-market-data.sql`](supabase/public-market-data.sql) after `live-trading.sql`; it allows the anon client used by `/api/quotes` and `/api/candles` to read `market_quotes` and `candles` without triggering Supabase Auth on every poll. Run the retention job daily on the VPS, for example:
+
+```bash
+pm2 start scripts/kyc-cleanup.mjs --name xelon-kyc-cleanup --cron "0 3 * * *" --no-autorestart
+pm2 save
+```
+
+Test one run with `node scripts/kyc-cleanup.mjs` before scheduling it, and check `pm2 logs xelon-kyc-cleanup`.
 
 Put real values in `.env.local` (gitignored). In production, add the same variables under Vercel → Project → Settings → Environment Variables. Never prefix the service-role key with `NEXT_PUBLIC_`.
 
@@ -671,15 +681,19 @@ public/vendor/                  # generated scanner assets (gitignored; built by
 scripts/
   trading-worker.mjs            # Deriv quotes + order processing
   payments-reconciler.mjs       # background missed-callback reconciliation
+  kyc-cleanup.mjs               # daily KYC PII retention cleanup
 tests/
   payments/                     # Vitest suites and in-memory repository/PayHero fakes
+  kyc/                          # KYC helper tests
 supabase/
   schema.sql
   manual-deposits.sql
   admin-tools.sql
   fund-flows.sql
   live-trading.sql
+  public-market-data.sql
   kyc.sql
+  kyc-retention.sql
   payments.sql
   payhero.sql
   nowpayments.sql

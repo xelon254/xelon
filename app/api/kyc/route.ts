@@ -8,6 +8,7 @@ import {
   isPerceptualDuplicate,
   type ImageStats,
 } from "@/lib/kyc/image-stats";
+import { hashKycIdNumber } from "@/lib/kyc/id-hash";
 import {
   KYC_MAX_BYTES,
   KYC_QUALITY,
@@ -340,12 +341,19 @@ export async function POST(request: Request) {
     return fail("Verification is unavailable right now.", 500);
   }
 
+  let idNumberHash: string;
+  try {
+    idNumberHash = hashKycIdNumber(idNumber);
+  } catch {
+    return fail("Verification uploads are not configured yet.", 503);
+  }
+
   const [idMatchResult, existingResult] = await Promise.all([
     service
       .from("kyc_submissions")
       .select("id")
       .neq("user_id", user.id)
-      .eq("id_number", idNumber)
+      .or(`id_number_hash.eq.${idNumberHash},id_number.eq.${idNumber}`)
       .in("status", ["pending", "approved"])
       .limit(1),
     service
@@ -356,7 +364,19 @@ export async function POST(request: Request) {
       .limit(2000),
   ]);
 
-  if (idMatchResult.error || existingResult.error) {
+  if (idMatchResult.error) {
+    if (
+      idMatchResult.error.code === "42703" ||
+      idMatchResult.error.code === "PGRST204"
+    ) {
+      return fail(
+        "Verification is not configured yet. Run supabase/kyc-retention.sql.",
+        503,
+      );
+    }
+    return fail("Verification is not available right now.", 503);
+  }
+  if (existingResult.error) {
     return fail("Verification is not available right now.", 503);
   }
   if ((idMatchResult.data ?? []).length > 0) {
@@ -413,6 +433,7 @@ export async function POST(request: Request) {
     doc_type: "national_id",
     full_name: fullName,
     id_number: idNumber,
+    id_number_hash: idNumberHash,
     date_of_birth: dateOfBirth,
     front_hash: hashes.front,
     back_hash: hashes.back,
@@ -427,8 +448,15 @@ export async function POST(request: Request) {
     if (insertError.code === "23505") {
       return fail("You already have a verification under review.", 409);
     }
-    if (insertError.code === "42P01" || insertError.code === "PGRST204") {
-      return fail("Verification is not configured yet. Run supabase/kyc.sql.", 503);
+    if (
+      insertError.code === "42P01" ||
+      insertError.code === "42703" ||
+      insertError.code === "PGRST204"
+    ) {
+      return fail(
+        "Verification is not configured yet. Run supabase/kyc.sql and supabase/kyc-retention.sql.",
+        503,
+      );
     }
     return fail("Could not save your verification. Please try again.", 500);
   }
@@ -446,7 +474,10 @@ export async function POST(request: Request) {
   if (docsError) {
     await service.from("kyc_submissions").delete().eq("id", submissionId);
     if (docsError.code === "42P01" || docsError.code === "PGRST204") {
-      return fail("Verification is not configured yet. Run supabase/kyc.sql.", 503);
+      return fail(
+        "Verification is not configured yet. Run supabase/kyc.sql.",
+        503,
+      );
     }
     return fail("Could not store your documents. Please try again.", 500);
   }
