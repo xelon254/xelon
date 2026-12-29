@@ -4,27 +4,92 @@
 -- Run after supabase/manual-deposits.sql (needs public.is_admin() and
 -- public.balance_logs). Safe to re-run: every statement is idempotent.
 --
--- Admins configure wallet addresses and optional QR images under /admin/crypto.
--- Users submit a USD amount and transaction hash; an admin verifies the tx
--- on-chain and approves the exact USD credit atomically.
+-- Admins configure wallet addresses, optional QR images, and custom
+-- coin/network entries under /admin/crypto. Users submit a USD amount and
+-- transaction hash; an admin verifies the tx on-chain and approves the exact
+-- USD credit atomically.
 
 -- ---------------------------------------------------------------------------
--- 1. Admin-managed static wallets
+-- 1. Admin-managed static wallets (built-in and custom coin/network entries)
 -- ---------------------------------------------------------------------------
 create table if not exists public.crypto_wallets (
   id uuid primary key default gen_random_uuid(),
   code text not null unique check (char_length(code) between 1 and 64),
   asset text not null check (char_length(asset) between 1 and 32),
   network text not null check (char_length(network) between 1 and 64),
-  address text not null check (char_length(btrim(address)) between 1 and 256),
+  address text not null default '' check (
+    char_length(btrim(address)) <= 256
+  ),
   qr_image text check (
     qr_image is null or char_length(qr_image) <= 600000
+  ),
+  -- Optional explorer transaction URL prefix (the part before the tx hash).
+  explorer_tx_base_url text check (
+    explorer_tx_base_url is null
+    or char_length(explorer_tx_base_url) between 8 and 300
   ),
   enabled boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   updated_by uuid references auth.users (id)
 );
+
+-- Idempotent upgrades for databases created by earlier versions.
+alter table public.crypto_wallets alter column address set default '';
+
+alter table public.crypto_wallets
+  drop constraint if exists crypto_wallets_address_check;
+alter table public.crypto_wallets
+  add constraint crypto_wallets_address_check
+  check (char_length(btrim(address)) <= 256);
+
+alter table public.crypto_wallets
+  add column if not exists explorer_tx_base_url text;
+alter table public.crypto_wallets
+  drop constraint if exists crypto_wallets_explorer_tx_base_url_check;
+alter table public.crypto_wallets
+  add constraint crypto_wallets_explorer_tx_base_url_check
+  check (
+    explorer_tx_base_url is null
+    or char_length(explorer_tx_base_url) between 8 and 300
+  );
+
+-- Built-in catalog migration: drop USDT BEP-20, move USDC ERC-20 to Polygon.
+delete from public.crypto_wallets
+ where code = 'usdt_bep20';
+
+update public.crypto_wallets
+   set code = 'usdc_polygon',
+       asset = 'USDC',
+       network = 'Polygon (PoS)',
+       explorer_tx_base_url = 'https://polygonscan.com/tx/',
+       updated_at = now()
+ where code = 'usdc_erc20'
+   and not exists (
+     select 1 from public.crypto_wallets w where w.code = 'usdc_polygon'
+   );
+
+delete from public.crypto_wallets
+ where code = 'usdc_erc20';
+
+update public.crypto_wallets
+   set explorer_tx_base_url = 'https://tronscan.org/#/transaction/'
+ where code = 'usdt_trc20'
+   and (explorer_tx_base_url is null or btrim(explorer_tx_base_url) = '');
+
+update public.crypto_wallets
+   set explorer_tx_base_url = 'https://polygonscan.com/tx/'
+ where code = 'usdc_polygon'
+   and (explorer_tx_base_url is null or btrim(explorer_tx_base_url) = '');
+
+update public.crypto_wallets
+   set explorer_tx_base_url = 'https://mempool.space/tx/'
+ where code = 'btc'
+   and (explorer_tx_base_url is null or btrim(explorer_tx_base_url) = '');
+
+-- One wallet per coin/network pair (case-insensitive, trimmed).
+create unique index if not exists crypto_wallets_asset_network_key
+  on public.crypto_wallets (lower(btrim(asset)), lower(btrim(network)));
 
 alter table public.crypto_wallets enable row level security;
 
@@ -80,6 +145,11 @@ create table if not exists public.crypto_deposits (
   asset text not null,
   network text not null,
   wallet_address text not null,
+  -- Snapshot of the wallet's explorer prefix so historical links keep working
+  -- even if the wallet is later edited or removed.
+  explorer_tx_base_url text check (
+    explorer_tx_base_url is null or char_length(explorer_tx_base_url) <= 300
+  ),
   -- USD amount requested by the user at submission time.
   amount_usd numeric(14, 2) not null check (amount_usd > 0),
   -- USD credited when approved; starts equal to amount_usd and can be adjusted
@@ -93,6 +163,16 @@ create table if not exists public.crypto_deposits (
   processed_at timestamptz,
   admin_id uuid references auth.users (id)
 );
+
+alter table public.crypto_deposits
+  add column if not exists explorer_tx_base_url text;
+alter table public.crypto_deposits
+  drop constraint if exists crypto_deposits_explorer_tx_base_url_check;
+alter table public.crypto_deposits
+  add constraint crypto_deposits_explorer_tx_base_url_check
+  check (
+    explorer_tx_base_url is null or char_length(explorer_tx_base_url) <= 300
+  );
 
 create unique index if not exists crypto_deposits_tx_hash_key
   on public.crypto_deposits (tx_hash);
@@ -132,6 +212,8 @@ create policy "Users can submit own crypto deposits"
          and w.asset = crypto_deposits.asset
          and w.network = crypto_deposits.network
          and w.address = crypto_deposits.wallet_address
+         and w.explorer_tx_base_url is not distinct from
+             crypto_deposits.explorer_tx_base_url
     )
   );
 

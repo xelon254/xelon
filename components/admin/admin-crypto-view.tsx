@@ -4,18 +4,21 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Check,
-  Coins,
   ExternalLink,
   LoaderCircle,
   Pencil,
+  Plus,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
+  addCryptoWallet,
   approveCryptoDeposit,
   rejectCryptoDeposit,
+  removeCryptoWallet,
   saveCryptoWallet,
 } from "@/app/actions/crypto-deposits";
 import { CryptoWalletQr } from "@/components/crypto-wallet-qr";
@@ -41,9 +44,7 @@ import {
 } from "@/components/ui/table";
 import {
   MAX_CRYPTO_QR_DATA_URL_LENGTH,
-  getStaticCryptoWalletMeta,
   isValidCryptoQrDataUrl,
-  type StaticCryptoWalletCode,
 } from "@/lib/crypto/static-wallets";
 import { cn, formatDateTime, formatMoney } from "@/lib/utils";
 
@@ -61,12 +62,14 @@ const cryptoRejectReasons = [
 const QR_MAX_DIMENSION = 384;
 
 export type AdminCryptoWalletRow = {
-  code: StaticCryptoWalletCode;
+  code: string;
   asset: string;
   network: string;
   address: string;
   qrImage: string | null;
+  explorerTxBaseUrl: string | null;
   enabled: boolean;
+  builtIn: boolean;
   updatedAt: string | null;
 };
 
@@ -77,6 +80,7 @@ export type AdminCryptoDepositRow = {
   asset: string;
   network: string;
   walletAddress: string;
+  explorerTxBaseUrl: string | null;
   amountUsd: number;
   creditUsd: number;
   txHash: string;
@@ -93,9 +97,8 @@ function shortAddress(address: string): string {
   return `${address.slice(0, 10)}…${address.slice(-8)}`;
 }
 
-function txHref(walletCode: string, txHash: string): string | null {
-  const meta = getStaticCryptoWalletMeta(walletCode);
-  return meta ? `${meta.explorerTxBaseUrl}${txHash}` : null;
+function txHref(explorerTxBaseUrl: string | null, txHash: string): string | null {
+  return explorerTxBaseUrl ? `${explorerTxBaseUrl}${txHash}` : null;
 }
 
 async function fileToQrDataUrl(file: File): Promise<string> {
@@ -149,13 +152,13 @@ async function fileToQrDataUrl(file: File): Promise<string> {
 }
 
 function TxLink({
-  walletCode,
+  explorerTxBaseUrl,
   txHash,
 }: {
-  walletCode: string;
+  explorerTxBaseUrl: string | null;
   txHash: string;
 }) {
-  const href = txHref(walletCode, txHash);
+  const href = txHref(explorerTxBaseUrl, txHash);
   const label =
     txHash.length > 20
       ? `${txHash.slice(0, 10)}…${txHash.slice(-8)}`
@@ -197,12 +200,28 @@ export function AdminCryptoView({
   const [walletDraft, setWalletDraft] = useState<AdminCryptoWalletRow | null>(
     null,
   );
+  const [assetInput, setAssetInput] = useState("");
+  const [networkInput, setNetworkInput] = useState("");
+  const [explorerInput, setExplorerInput] = useState("");
   const [address, setAddress] = useState("");
   const [enabled, setEnabled] = useState(false);
   const [qrImage, setQrImage] = useState<string | null>(null);
   const [qrBusy, setQrBusy] = useState(false);
   const [walletSaving, setWalletSaving] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [newAsset, setNewAsset] = useState("");
+  const [newNetwork, setNewNetwork] = useState("");
+  const [newExplorer, setNewExplorer] = useState("");
+  const [addSaving, setAddSaving] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const [removeTarget, setRemoveTarget] = useState<AdminCryptoWalletRow | null>(
+    null,
+  );
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const [approveTarget, setApproveTarget] =
     useState<AdminCryptoDepositRow | null>(null);
@@ -228,6 +247,9 @@ export function AdminCryptoView({
 
   function openWalletEdit(wallet: AdminCryptoWalletRow) {
     setWalletDraft(wallet);
+    setAssetInput(wallet.asset);
+    setNetworkInput(wallet.network);
+    setExplorerInput(wallet.explorerTxBaseUrl ?? "");
     setAddress(wallet.address);
     setEnabled(wallet.enabled);
     setQrImage(wallet.qrImage);
@@ -245,6 +267,75 @@ export function AdminCryptoView({
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+  }
+
+  function openAddWallet() {
+    setNewAsset("");
+    setNewNetwork("");
+    setNewExplorer("");
+    setAddError(null);
+    setAddSaving(false);
+    setAddOpen(true);
+  }
+
+  function closeAddWallet() {
+    if (addSaving) {
+      return;
+    }
+    setAddOpen(false);
+    setAddError(null);
+  }
+
+  async function handleAddWallet() {
+    const asset = newAsset.trim();
+    const network = newNetwork.trim();
+    if (!asset || !network) {
+      setAddError("Enter both a coin and a network.");
+      return;
+    }
+    setAddSaving(true);
+    setAddError(null);
+    const result = await addCryptoWallet({
+      asset,
+      network,
+      explorerTxBaseUrl: newExplorer.trim() || null,
+    });
+    setAddSaving(false);
+    if (!result.ok) {
+      setAddError(result.error);
+      return;
+    }
+    toast.success("Coin / network added", {
+      description: `${asset.toUpperCase()} · ${network} was added. Add its address, then enable it.`,
+    });
+    setAddOpen(false);
+    startTransition(() => router.refresh());
+  }
+
+  function openRemoveWallet(wallet: AdminCryptoWalletRow) {
+    setRemoveTarget(wallet);
+    setRemoveError(null);
+    setRemoveBusy(false);
+  }
+
+  async function handleRemoveWallet() {
+    if (!removeTarget) {
+      return;
+    }
+    const target = removeTarget;
+    setRemoveBusy(true);
+    setRemoveError(null);
+    const result = await removeCryptoWallet(target.code);
+    setRemoveBusy(false);
+    if (!result.ok) {
+      setRemoveError(result.error);
+      return;
+    }
+    toast.success("Coin / network removed", {
+      description: `${target.asset} · ${target.network} is hidden from clients. Existing deposits keep their saved details.`,
+    });
+    setRemoveTarget(null);
+    startTransition(() => router.refresh());
   }
 
   async function handleQrFile(file: File | undefined) {
@@ -276,8 +367,11 @@ export function AdminCryptoView({
     setWalletError(null);
     const result = await saveCryptoWallet({
       code: walletDraft.code,
+      asset: assetInput,
+      network: networkInput,
       address,
       qrImage,
+      explorerTxBaseUrl: explorerInput.trim() || null,
       enabled,
     });
     setWalletSaving(false);
@@ -377,12 +471,18 @@ export function AdminCryptoView({
       ) : null}
 
       <section className="rounded-xl border border-line bg-panel">
-        <div className="border-b border-line px-4 py-3">
-          <h2 className="text-sm font-bold">Static wallet addresses</h2>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            Clients see enabled wallets with a saved address. If no QR image is
-            uploaded, a QR code is generated from the address.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <div>
+            <h2 className="text-sm font-bold">Static wallet addresses</h2>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Clients see enabled wallets with a saved address. If no QR image is
+              uploaded, a QR code is generated from the address.
+            </p>
+          </div>
+          <Button type="button" size="sm" onClick={openAddWallet}>
+            <Plus aria-hidden="true" />
+            Add coin / network
+          </Button>
         </div>
 
         <div className="grid gap-4 p-4 md:grid-cols-2">
@@ -398,9 +498,14 @@ export function AdminCryptoView({
                     {wallet.network}
                   </p>
                 </div>
-                <Badge variant={wallet.enabled ? "success" : "outline"}>
-                  {wallet.enabled ? "Enabled" : "Disabled"}
-                </Badge>
+                <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                  <Badge variant="outline">
+                    {wallet.builtIn ? "Built-in" : "Custom"}
+                  </Badge>
+                  <Badge variant={wallet.enabled ? "success" : "outline"}>
+                    {wallet.enabled ? "Enabled" : "Disabled"}
+                  </Badge>
+                </div>
               </div>
 
               <div className="mt-3 flex gap-3">
@@ -436,10 +541,33 @@ export function AdminCryptoView({
                       Updated {formatDateTime(wallet.updatedAt)}
                     </p>
                   ) : null}
+                  {wallet.explorerTxBaseUrl ? (
+                    <p
+                      className="truncate text-[10px] text-muted-foreground"
+                      title={wallet.explorerTxBaseUrl}
+                    >
+                      Explorer: {wallet.explorerTxBaseUrl}
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-muted-foreground">
+                      Explorer: raw tx hash (no link)
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <div className="mt-3 flex justify-end">
+              <div className="mt-3 flex justify-end gap-1.5">
+                {!wallet.builtIn ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openRemoveWallet(wallet)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Remove
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -507,7 +635,7 @@ export function AdminCryptoView({
                       <TableCell>
                         <div className="space-y-1">
                           <TxLink
-                            walletCode={row.walletCode}
+                            explorerTxBaseUrl={row.explorerTxBaseUrl}
                             txHash={row.txHash}
                           />
                           <p
@@ -606,7 +734,7 @@ export function AdminCryptoView({
                     </TableCell>
                     <TableCell>
                       <TxLink
-                        walletCode={row.walletCode}
+                        explorerTxBaseUrl={row.explorerTxBaseUrl}
                         txHash={row.txHash}
                       />
                     </TableCell>
@@ -646,15 +774,87 @@ export function AdminCryptoView({
           <DialogHeader>
             <DialogTitle>
               {walletDraft
-                ? `${walletDraft.asset} · ${walletDraft.network}`
+                ? walletDraft.builtIn
+                  ? `${walletDraft.asset} · ${walletDraft.network}`
+                  : `${assetInput.trim() || walletDraft.asset} · ${
+                      networkInput.trim() || walletDraft.network
+                    }`
                 : "Edit wallet"}
             </DialogTitle>
             <DialogDescription>
-              Clients see this address and QR right away after saving.
+              Clients see enabled wallets with an address right away after
+              saving.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
+            {walletDraft && !walletDraft.builtIn ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="crypto-wallet-asset">Coin</Label>
+                    <Input
+                      id="crypto-wallet-asset"
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="e.g. SOL"
+                      value={assetInput}
+                      onChange={(event) => {
+                        setAssetInput(event.target.value);
+                        setWalletError(null);
+                      }}
+                      disabled={walletSaving}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="crypto-wallet-network">Network</Label>
+                    <Input
+                      id="crypto-wallet-network"
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="e.g. Solana"
+                      value={networkInput}
+                      onChange={(event) => {
+                        setNetworkInput(event.target.value);
+                        setWalletError(null);
+                      }}
+                      disabled={walletSaving}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="crypto-wallet-explorer">
+                    Explorer transaction URL (optional)
+                  </Label>
+                  <Input
+                    id="crypto-wallet-explorer"
+                    type="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="https://solscan.io/tx/"
+                    value={explorerInput}
+                    onChange={(event) => {
+                      setExplorerInput(event.target.value);
+                      setWalletError(null);
+                    }}
+                    disabled={walletSaving}
+                    className="font-mono text-[12px]"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Prefix before the transaction hash. Leave blank to show the
+                    raw hash without a link.
+                  </p>
+                </div>
+              </>
+            ) : walletDraft ? (
+              <p className="rounded-lg border border-line bg-panel-soft p-3 text-[11px] text-muted-foreground">
+                Built-in coin, network, and explorer link are fixed. Save a
+                deposit address to show this wallet to clients.
+              </p>
+            ) : null}
+
             <div className="space-y-2">
               <Label htmlFor="crypto-wallet-address">Wallet address</Label>
               <Input
@@ -671,6 +871,9 @@ export function AdminCryptoView({
                 disabled={walletSaving}
                 className="font-mono text-[12px]"
               />
+              <p className="text-[11px] text-muted-foreground">
+                Required before this wallet can be shown to clients.
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -803,6 +1006,178 @@ export function AdminCryptoView({
       </Dialog>
 
       <Dialog
+        open={addOpen}
+        onOpenChange={(next) => {
+          if (!next) {
+            closeAddWallet();
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add coin / network</DialogTitle>
+            <DialogDescription>
+              Adds a new wallet entry. It starts disabled — add its address and
+              QR, then enable it for clients.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="crypto-new-asset">Coin</Label>
+                <Input
+                  id="crypto-new-asset"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="e.g. SOL"
+                  value={newAsset}
+                  onChange={(event) => {
+                    setNewAsset(event.target.value);
+                    setAddError(null);
+                  }}
+                  disabled={addSaving}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="crypto-new-network">Network</Label>
+                <Input
+                  id="crypto-new-network"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="e.g. Solana"
+                  value={newNetwork}
+                  onChange={(event) => {
+                    setNewNetwork(event.target.value);
+                    setAddError(null);
+                  }}
+                  disabled={addSaving}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="crypto-new-explorer">
+                Explorer transaction URL (optional)
+              </Label>
+              <Input
+                id="crypto-new-explorer"
+                type="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://solscan.io/tx/"
+                value={newExplorer}
+                onChange={(event) => {
+                  setNewExplorer(event.target.value);
+                  setAddError(null);
+                }}
+                disabled={addSaving}
+                className="font-mono text-[12px]"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Prefix before the transaction hash. Leave blank to show the raw
+                hash without a link.
+              </p>
+            </div>
+
+            {addError ? (
+              <p className="text-xs text-loss" role="alert">
+                {addError}
+              </p>
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeAddWallet}
+              disabled={addSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleAddWallet}
+              disabled={addSaving}
+              aria-busy={addSaving}
+            >
+              {addSaving ? (
+                <>
+                  <LoaderCircle className="animate-spin" aria-hidden="true" />
+                  Adding…
+                </>
+              ) : (
+                "Add coin"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={removeTarget !== null}
+        onOpenChange={(next) => {
+          if (!next && !removeBusy) {
+            setRemoveTarget(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove this coin / network?</DialogTitle>
+            <DialogDescription>
+              {removeTarget
+                ? `${removeTarget.asset} · ${removeTarget.network}`
+                : undefined}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            <p className="text-[12px] text-muted-foreground">
+              It will be removed from the admin list and the client deposit
+              screen. Existing deposits keep the asset, network, address, and
+              explorer details saved when they were submitted.
+            </p>
+            {removeError ? (
+              <p className="text-xs text-loss" role="alert">
+                {removeError}
+              </p>
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRemoveTarget(null)}
+              disabled={removeBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleRemoveWallet}
+              disabled={removeBusy}
+              aria-busy={removeBusy}
+            >
+              {removeBusy ? (
+                <>
+                  <LoaderCircle className="animate-spin" aria-hidden="true" />
+                  Removing…
+                </>
+              ) : (
+                "Remove coin"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={approveTarget !== null}
         onOpenChange={(next) => {
           if (!next) {
@@ -832,7 +1207,7 @@ export function AdminCryptoView({
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">Transaction</span>
                   <TxLink
-                    walletCode={approveTarget.walletCode}
+                    explorerTxBaseUrl={approveTarget.explorerTxBaseUrl}
                     txHash={approveTarget.txHash}
                   />
                 </div>

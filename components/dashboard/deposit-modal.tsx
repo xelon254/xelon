@@ -97,6 +97,7 @@ const liveMethods: PaymentMethod[] = [
 
 const POLL_INTERVAL_MS = 2000;
 const POLL_TIMEOUT_MS = 60_000;
+const CRYPTO_REVEAL_DELAY_MS = 2000;
 const LIVE_MIN_KES = minKesDeposit();
 const DEMO_MAX_AMOUNT = 1_000_000;
 const TILL_NUMBER = process.env.NEXT_PUBLIC_MPESA_TILL_NUMBER?.trim() ?? "";
@@ -126,6 +127,7 @@ export function DepositModal({
   const [cryptoOptions, setCryptoOptions] =
     useState<StaticCryptoDepositOptions | null>(null);
   const [cryptoOptionsLoading, setCryptoOptionsLoading] = useState(false);
+  const [cryptoRevealed, setCryptoRevealed] = useState(false);
   const [cryptoWalletId, setCryptoWalletId] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
   const [txHashError, setTxHashError] = useState<string | null>(null);
@@ -147,6 +149,14 @@ export function DepositModal({
   // Incremented to abandon an in-flight poll loop (new attempt or unmount).
   const pollToken = useRef(0);
   const cryptoLoadToken = useRef(0);
+  const cryptoRevealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function clearCryptoRevealTimer() {
+    if (cryptoRevealTimer.current) {
+      clearTimeout(cryptoRevealTimer.current);
+      cryptoRevealTimer.current = null;
+    }
+  }
 
   async function loadCryptoOptions(options?: { silent?: boolean }) {
     const token = ++cryptoLoadToken.current;
@@ -184,6 +194,10 @@ export function DepositModal({
     return () => {
       pollToken.current += 1;
       cryptoLoadToken.current += 1;
+      if (cryptoRevealTimer.current) {
+        clearTimeout(cryptoRevealTimer.current);
+        cryptoRevealTimer.current = null;
+      }
     };
   }, []);
 
@@ -194,6 +208,7 @@ export function DepositModal({
       setError(null);
       setPhoneError(null);
       setLiveFlow("instant");
+      setCryptoRevealed(false);
       setCryptoWalletId("");
       setTransactionHash("");
       setTxHashError(null);
@@ -238,6 +253,15 @@ export function DepositModal({
   const manualDeposit = liveDeposit && liveFlow === "manual";
   const cryptoAvailable =
     cryptoOptions?.enabled === true && cryptoOptions.wallets.length > 0;
+  const cryptoPreparing =
+    liveCrypto && (!cryptoRevealed || cryptoOptionsLoading);
+
+  useEffect(() => {
+    if (!open || liveFlow !== "crypto") {
+      clearCryptoRevealTimer();
+      setCryptoRevealed(false);
+    }
+  }, [open, liveFlow]);
   const methods = liveDeposit ? liveMethods : demoMethods;
   const cryptoMin = cryptoOptions?.minUsd ?? 5;
   const cryptoMax = cryptoOptions?.maxUsd ?? 10000;
@@ -298,6 +322,8 @@ export function DepositModal({
     : "";
 
   function reset(nextTab: DepositTab) {
+    clearCryptoRevealTimer();
+    setCryptoRevealed(false);
     setTab(nextTab);
     setStage("form");
     setError(null);
@@ -323,6 +349,8 @@ export function DepositModal({
       return;
     }
     const wasCrypto = liveFlow === "crypto";
+    clearCryptoRevealTimer();
+    setCryptoRevealed(false);
     setLiveFlow(next);
     setStage("form");
     setError(null);
@@ -333,6 +361,10 @@ export function DepositModal({
     setCryptoSentSummary(null);
     pollToken.current += 1;
     if (next === "crypto") {
+      cryptoRevealTimer.current = setTimeout(() => {
+        cryptoRevealTimer.current = null;
+        setCryptoRevealed(true);
+      }, CRYPTO_REVEAL_DELAY_MS);
       const min = cryptoOptions?.minUsd ?? 5;
       const max = cryptoOptions?.maxUsd ?? 10000;
       setAmount(String(Math.min(Math.max(50, min), max)));
@@ -1136,6 +1168,24 @@ export function DepositModal({
           ) : null}
 
           {liveCrypto ? (
+            cryptoPreparing ? (
+              <div
+                className="flex flex-col items-center gap-2 rounded-lg border border-line bg-panel-soft p-4 text-center"
+                role="status"
+                aria-live="polite"
+              >
+                <LoaderCircle
+                  className="h-5 w-5 animate-spin text-brand"
+                  aria-hidden="true"
+                />
+                <p className="text-[12px] font-bold">
+                  Preparing crypto deposit…
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Loading available wallets and deposit addresses.
+                </p>
+              </div>
+            ) : (
             <div className="space-y-3">
               <div className="space-y-2">
                 <p className="text-sm font-bold">Crypto wallet</p>
@@ -1259,6 +1309,7 @@ export function DepositModal({
                 </p>
               </div>
             </div>
+            )
           ) : manualDeposit || liveWithdraw ? null : (
           <div className="space-y-2">
             <p className="text-sm font-bold">Method</p>
@@ -1373,7 +1424,10 @@ export function DepositModal({
                 busy ||
                 !validAmount ||
                 (liveCrypto &&
-                  (!cryptoAvailable || !cryptoWalletId || !selectedCryptoWallet))
+                  (cryptoPreparing ||
+                    !cryptoAvailable ||
+                    !cryptoWalletId ||
+                    !selectedCryptoWallet))
               }
               aria-busy={busy}
               className="w-full sm:w-auto"

@@ -5,7 +5,10 @@ import {
   type AdminCryptoDepositRow,
   type AdminCryptoWalletRow,
 } from "@/components/admin/admin-crypto-view";
-import { STATIC_CRYPTO_WALLETS } from "@/lib/crypto/static-wallets";
+import {
+  STATIC_CRYPTO_WALLETS,
+  getStaticCryptoWalletMeta,
+} from "@/lib/crypto/static-wallets";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +24,7 @@ type WalletRecord = {
   network: string;
   address: string;
   qr_image: string | null;
+  explorer_tx_base_url: string | null;
   enabled: boolean;
   updated_at: string | null;
 };
@@ -32,6 +36,7 @@ type DepositRecord = {
   asset: string;
   network: string;
   wallet_address: string;
+  explorer_tx_base_url: string | null;
   amount_usd: number | string;
   credit_amount: number | string;
   tx_hash: string;
@@ -47,11 +52,13 @@ export default async function AdminCryptoPage() {
   const [walletsResult, depositsResult] = await Promise.all([
     supabase
       .from("crypto_wallets")
-      .select("code, asset, network, address, qr_image, enabled, updated_at"),
+      .select(
+        "code, asset, network, address, qr_image, explorer_tx_base_url, enabled, updated_at",
+      ),
     supabase
       .from("crypto_deposits")
       .select(
-        "id, user_id, wallet_code, asset, network, wallet_address, amount_usd, credit_amount, tx_hash, status, rejection_reason, created_at, processed_at",
+        "id, user_id, wallet_code, asset, network, wallet_address, explorer_tx_base_url, amount_usd, credit_amount, tx_hash, status, rejection_reason, created_at, processed_at",
       )
       .order("created_at", { ascending: false })
       .limit(200),
@@ -70,10 +77,31 @@ export default async function AdminCryptoPage() {
       network: meta.network,
       address: row?.address ?? "",
       qrImage: row?.qr_image ?? null,
+      explorerTxBaseUrl: meta.explorerTxBaseUrl,
       enabled: row?.enabled === true,
+      builtIn: true,
       updatedAt: row?.updated_at ?? null,
     };
   });
+
+  const customWallets: AdminCryptoWalletRow[] = walletRecords
+    .filter((row) => !getStaticCryptoWalletMeta(row.code))
+    .sort(
+      (a, b) =>
+        a.asset.localeCompare(b.asset) || a.network.localeCompare(b.network),
+    )
+    .map((row) => ({
+      code: row.code,
+      asset: row.asset,
+      network: row.network,
+      address: row.address ?? "",
+      qrImage: row.qr_image ?? null,
+      explorerTxBaseUrl: row.explorer_tx_base_url || null,
+      enabled: row.enabled === true,
+      builtIn: false,
+      updatedAt: row.updated_at ?? null,
+    }));
+  wallets.push(...customWallets);
 
   const deposits = (depositsResult.data ?? []) as DepositRecord[];
   const userIds = Array.from(new Set(deposits.map((row) => row.user_id)));
@@ -97,6 +125,10 @@ export default async function AdminCryptoPage() {
     asset: row.asset,
     network: row.network,
     walletAddress: row.wallet_address,
+    explorerTxBaseUrl:
+      row.explorer_tx_base_url ||
+      getStaticCryptoWalletMeta(row.wallet_code)?.explorerTxBaseUrl ||
+      null,
     amountUsd: Number(row.amount_usd),
     creditUsd: Number(row.credit_amount),
     txHash: row.tx_hash,

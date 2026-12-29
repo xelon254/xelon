@@ -1,5 +1,7 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
 
 import {
@@ -9,7 +11,10 @@ import {
   STATIC_CRYPTO_WALLETS,
   getStaticCryptoWalletMeta,
   isValidCryptoQrDataUrl,
+  normalizeCryptoAsset,
+  normalizeCryptoNetwork,
   normalizeCryptoTransactionHash,
+  normalizeExplorerTxBaseUrl,
   type StaticCryptoDepositOptions,
   type StaticCryptoWalletOption,
 } from "@/lib/crypto/static-wallets";
@@ -55,6 +60,34 @@ async function requireAdmin(): Promise<
   return { ok: true, userId: user.id };
 }
 
+function pairKey(asset: string, network: string): string {
+  return `${asset.trim().toLowerCase()}|${network.trim().toLowerCase()}`;
+}
+
+async function hasExistingPair(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  asset: string,
+  network: string,
+  ignoreCode?: string,
+): Promise<boolean> {
+  const { data } = await supabase
+    .from("crypto_wallets")
+    .select("code, asset, network");
+  const key = pairKey(asset, network);
+  for (const row of data ?? []) {
+    if (
+      typeof row.code === "string" &&
+      row.code !== ignoreCode &&
+      typeof row.asset === "string" &&
+      typeof row.network === "string" &&
+      pairKey(row.asset, row.network) === key
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function getStaticCryptoWalletOptions(): Promise<StaticCryptoDepositOptions> {
   const supabase = await createClient();
   const {
@@ -66,7 +99,7 @@ export async function getStaticCryptoWalletOptions(): Promise<StaticCryptoDeposi
 
   const { data, error } = await supabase
     .from("crypto_wallets")
-    .select("id, code, address, qr_image")
+    .select("id, code, asset, network, address, qr_image")
     .eq("enabled", true);
 
   if (error || !Array.isArray(data)) {
@@ -75,36 +108,68 @@ export async function getStaticCryptoWalletOptions(): Promise<StaticCryptoDeposi
 
   const rowsByCode = new Map<
     string,
-    { id: string; code: string; address: string; qrImage: string | null }
+    {
+      id: string;
+      code: string;
+      asset: string;
+      network: string;
+      address: string;
+      qrImage: string | null;
+    }
   >();
   for (const row of data) {
     if (
       typeof row.id !== "string" ||
       typeof row.code !== "string" ||
+      typeof row.asset !== "string" ||
+      typeof row.network !== "string" ||
       typeof row.address !== "string" ||
-      !row.address.trim()
+      !row.address.trim() ||
+      !row.asset.trim() ||
+      !row.network.trim()
     ) {
       continue;
     }
     rowsByCode.set(row.code, {
       id: row.id,
       code: row.code,
+      asset: row.asset.trim(),
+      network: row.network.trim(),
       address: row.address.trim(),
       qrImage: typeof row.qr_image === "string" ? row.qr_image : null,
     });
   }
 
   const wallets: StaticCryptoWalletOption[] = [];
+  const usedCodes = new Set<string>();
   for (const meta of STATIC_CRYPTO_WALLETS) {
     const row = rowsByCode.get(meta.code);
     if (!row) {
       continue;
     }
+    usedCodes.add(row.code);
     wallets.push({
       id: row.id,
       code: meta.code,
       asset: meta.asset,
       network: meta.network,
+      address: row.address,
+      qrImage: row.qrImage,
+    });
+  }
+
+  const customRows = Array.from(rowsByCode.values())
+    .filter((row) => !usedCodes.has(row.code) && !getStaticCryptoWalletMeta(row.code))
+    .sort(
+      (a, b) =>
+        a.asset.localeCompare(b.asset) || a.network.localeCompare(b.network),
+    );
+  for (const row of customRows) {
+    wallets.push({
+      id: row.id,
+      code: row.code,
+      asset: row.asset,
+      network: row.network,
       address: row.address,
       qrImage: row.qrImage,
     });
@@ -118,10 +183,132 @@ export async function getStaticCryptoWalletOptions(): Promise<StaticCryptoDeposi
   };
 }
 
+export async function addCryptoWallet(input: {
+  asset: string;
+  network: string;
+  explorerTxBaseUrl?: string | null;
+}): Promise<CryptoDepositActionResult> {
+  const admin = await requireAdmin();
+  if (!admin.ok) {
+    return { ok: false, error: admin.error };
+  }
+
+  const asset = normalizeCryptoAsset(input.asset);
+  if (!asset) {
+    return {
+      ok: false,
+      error: "Enter a coin symbol/name (1–20 letters, numbers, or spaces).",
+    };
+  }
+  const network = normalizeCryptoNetwork(input.network);
+  if (!network) {
+    return {
+      ok: false,
+      error: "Enter a network name like Polygon (PoS) or Solana (2–64 characters).",
+    };
+  }
+
+  const explorer = normalizeExplorerTxBaseUrl(input.explorerTxBaseUrl ?? null);
+  if (!explorer.ok) {
+    return { ok: false, error: explorer.error };
+  }
+
+  const builtInPair = STATIC_CRYPTO_WALLETS.some(
+    (meta) => pairKey(meta.asset, meta.network) === pairKey(asset, network),
+  );
+
+  const supabase = await createClient();
+  if (builtInPair || (await hasExistingPair(supabase, asset, network))) {
+    return {
+      ok: false,
+      error: `A ${asset} wallet on ${network} already exists.`,
+    };
+  }
+
+  const { error } = await supabase.from("crypto_wallets").insert({
+    code: `custom_${randomUUID().replace(/-/g, "")}`,
+    asset,
+    network,
+    address: "",
+    qr_image: null,
+    explorer_tx_base_url: explorer.value,
+    enabled: false,
+    updated_at: new Date().toISOString(),
+    updated_by: admin.userId,
+  });
+
+  if (error) {
+    if (error.code === "23505") {
+      return {
+        ok: false,
+        error: `A ${asset} wallet on ${network} already exists.`,
+      };
+    }
+    return {
+      ok: false,
+      error: isMissingSchema(error)
+        ? MISSING_SCHEMA_MESSAGE
+        : "Could not add the coin/network. Please try again.",
+    };
+  }
+
+  revalidatePath("/admin/crypto");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/wallet");
+  return { ok: true };
+}
+
+export async function removeCryptoWallet(
+  code: string,
+): Promise<CryptoDepositActionResult> {
+  const admin = await requireAdmin();
+  if (!admin.ok) {
+    return { ok: false, error: admin.error };
+  }
+
+  const normalizedCode = typeof code === "string" ? code.trim() : "";
+  if (!normalizedCode) {
+    return { ok: false, error: "Invalid wallet." };
+  }
+  if (getStaticCryptoWalletMeta(normalizedCode)) {
+    return {
+      ok: false,
+      error: "Built-in wallets cannot be removed. Disable it instead.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("crypto_wallets")
+    .delete()
+    .eq("code", normalizedCode)
+    .select("code");
+
+  if (error) {
+    return {
+      ok: false,
+      error: isMissingSchema(error)
+        ? MISSING_SCHEMA_MESSAGE
+        : "Could not remove the wallet. Please try again.",
+    };
+  }
+  if (!Array.isArray(data) || data.length === 0) {
+    return { ok: false, error: "This wallet no longer exists." };
+  }
+
+  revalidatePath("/admin/crypto");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/wallet");
+  return { ok: true };
+}
+
 export async function saveCryptoWallet(input: {
   code: string;
+  asset?: string;
+  network?: string;
   address: string;
   qrImage?: string | null;
+  explorerTxBaseUrl?: string | null;
   enabled: boolean;
 }): Promise<CryptoDepositActionResult> {
   const admin = await requireAdmin();
@@ -129,16 +316,80 @@ export async function saveCryptoWallet(input: {
     return { ok: false, error: admin.error };
   }
 
-  const meta = getStaticCryptoWalletMeta(input.code);
-  if (!meta) {
+  const code = typeof input.code === "string" ? input.code.trim() : "";
+  if (!code) {
+    return { ok: false, error: "Invalid crypto wallet." };
+  }
+
+  const supabase = await createClient();
+  const { data: existing, error: loadError } = await supabase
+    .from("crypto_wallets")
+    .select("code, asset, network, explorer_tx_base_url")
+    .eq("code", code)
+    .maybeSingle();
+
+  if (loadError) {
+    return {
+      ok: false,
+      error: isMissingSchema(loadError)
+        ? MISSING_SCHEMA_MESSAGE
+        : "Could not load the wallet. Please try again.",
+    };
+  }
+
+  const meta = getStaticCryptoWalletMeta(code);
+  if (!meta && !existing) {
     return { ok: false, error: "Unsupported crypto wallet." };
   }
 
-  const address = input.address.trim();
-  if (address.length < 16 || address.length > 256 || /\s/.test(address)) {
+  let asset: string;
+  let network: string;
+  let explorerValue: string | null;
+  if (meta) {
+    asset = meta.asset;
+    network = meta.network;
+    explorerValue = meta.explorerTxBaseUrl;
+  } else {
+    asset = normalizeCryptoAsset(input.asset ?? existing?.asset ?? "");
+    if (!asset) {
+      return {
+        ok: false,
+        error: "Enter a coin symbol/name (1–20 letters, numbers, or spaces).",
+      };
+    }
+    network = normalizeCryptoNetwork(input.network ?? existing?.network ?? "");
+    if (!network) {
+      return {
+        ok: false,
+        error: "Enter a network name (2–64 characters).",
+      };
+    }
+    const explorerInput =
+      input.explorerTxBaseUrl === undefined
+        ? (existing?.explorer_tx_base_url ?? null)
+        : input.explorerTxBaseUrl;
+    const explorer = normalizeExplorerTxBaseUrl(explorerInput);
+    if (!explorer.ok) {
+      return { ok: false, error: explorer.error };
+    }
+    explorerValue = explorer.value;
+  }
+
+  const address = typeof input.address === "string" ? input.address.trim() : "";
+  if (address) {
+    if (address.length < 16 || address.length > 256 || /\s/.test(address)) {
+      return {
+        ok: false,
+        error: "Enter a valid wallet address without spaces.",
+      };
+    }
+  }
+
+  const enabled = input.enabled === true;
+  if (enabled && !address) {
     return {
       ok: false,
-      error: "Enter a valid wallet address without spaces.",
+      error: "Add a wallet address before showing this wallet to clients.",
     };
   }
 
@@ -150,15 +401,33 @@ export async function saveCryptoWallet(input: {
     };
   }
 
-  const supabase = await createClient();
+  if (!meta) {
+    const duplicateRow = await hasExistingPair(
+      supabase,
+      asset,
+      network,
+      code,
+    );
+    const duplicateBuiltIn = STATIC_CRYPTO_WALLETS.some(
+      (preset) => pairKey(preset.asset, preset.network) === pairKey(asset, network),
+    );
+    if (duplicateBuiltIn || duplicateRow) {
+      return {
+        ok: false,
+        error: `A ${asset} wallet on ${network} already exists.`,
+      };
+    }
+  }
+
   const { error } = await supabase.from("crypto_wallets").upsert(
     {
-      code: meta.code,
-      asset: meta.asset,
-      network: meta.network,
+      code,
+      asset,
+      network,
       address,
       qr_image: qrImage,
-      enabled: input.enabled === true,
+      explorer_tx_base_url: explorerValue,
+      enabled,
       updated_at: new Date().toISOString(),
       updated_by: admin.userId,
     },
@@ -166,6 +435,12 @@ export async function saveCryptoWallet(input: {
   );
 
   if (error) {
+    if (error.code === "23505") {
+      return {
+        ok: false,
+        error: `A ${asset} wallet on ${network} already exists.`,
+      };
+    }
     return {
       ok: false,
       error: isMissingSchema(error)
@@ -220,7 +495,9 @@ export async function submitCryptoDeposit(input: {
 
   const { data: wallet, error: walletError } = await supabase
     .from("crypto_wallets")
-    .select("id, code, asset, network, address, enabled")
+    .select(
+      "id, code, asset, network, address, enabled, explorer_tx_base_url",
+    )
     .eq("id", input.walletId)
     .maybeSingle();
 
@@ -235,6 +512,12 @@ export async function submitCryptoDeposit(input: {
   if (
     !wallet ||
     wallet.enabled !== true ||
+    typeof wallet.code !== "string" ||
+    !wallet.code.trim() ||
+    typeof wallet.asset !== "string" ||
+    !wallet.asset.trim() ||
+    typeof wallet.network !== "string" ||
+    !wallet.network.trim() ||
     typeof wallet.address !== "string" ||
     !wallet.address.trim()
   ) {
@@ -245,14 +528,17 @@ export async function submitCryptoDeposit(input: {
     };
   }
 
-  const meta = getStaticCryptoWalletMeta(String(wallet.code ?? ""));
   const { error } = await supabase.from("crypto_deposits").insert({
     user_id: user.id,
     wallet_id: wallet.id,
-    wallet_code: meta?.code ?? String(wallet.code ?? ""),
-    asset: meta?.asset ?? String(wallet.asset ?? ""),
-    network: meta?.network ?? String(wallet.network ?? ""),
-    wallet_address: wallet.address.trim(),
+    wallet_code: wallet.code,
+    asset: wallet.asset,
+    network: wallet.network,
+    wallet_address: wallet.address,
+    explorer_tx_base_url:
+      typeof wallet.explorer_tx_base_url === "string"
+        ? wallet.explorer_tx_base_url
+        : null,
     amount_usd: amount,
     credit_amount: amount,
     tx_hash: txHash,
