@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     description: shareDescription,
     images: [
       {
-        url: "/brand/xelon-market-og.jpg",
+        url: "/brand/xelon-market-og-v2.jpg",
         width: 1200,
         height: 630,
         type: "image/jpeg",
@@ -46,7 +46,7 @@ export const metadata: Metadata = {
     description: shareDescription,
     images: [
       {
-        url: "/brand/xelon-market-og.jpg",
+        url: "/brand/xelon-market-og-v2.jpg",
         alt: shareImageAlt,
       },
     ],
