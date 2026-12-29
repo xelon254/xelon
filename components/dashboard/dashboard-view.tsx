@@ -58,7 +58,7 @@ export function DashboardView() {
   const searchParams = useSearchParams();
   const [booted, setBooted] = useState(false);
   const [zoomed, setZoomed] = useState(false);
-  const [timeframeLabel, setTimeframeLabel] = useState<TimeframeLabel>("1h");
+  const [timeframeLabel, setTimeframeLabel] = useState<TimeframeLabel>("5m");
   const [paletteId, setPaletteId] = useLocalStorage<CandlePaletteId>(
     CHART_PALETTE_STORAGE_KEY,
     DEFAULT_CANDLE_PALETTE_ID,

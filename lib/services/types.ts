@@ -129,6 +129,8 @@ export type DepositOptions = {
   phone?: string;
   /** Funding method label kept for the demo transaction log. */
   method?: string;
+  /** Opt in to the 50% bonus on subsequent live deposits. */
+  bonusOptIn?: boolean;
 };
 
 /** Options accepted by {@link AccountService.withdraw}. */
@@ -153,6 +155,8 @@ export type FundRequest = {
   amount: number;
   /** USD credited (deposit) or debited (withdraw) when approved. */
   amountUsd: number;
+  /** Locked bonus credit granted with an approved deposit. */
+  bonusAmount?: number;
   /** M-Pesa receipt code, transaction hash (crypto), or phone number. */
   reference: string | null;
   phone: string | null;
@@ -182,13 +186,24 @@ export type DepositResult =
 
 export type DepositStatusResult =
   | { status: "pending" }
-  | { status: "completed"; receipt: string }
+  | {
+      status: "completed";
+      receipt: string;
+      creditedAmount: number;
+      bonusAmount: number;
+    }
   | { status: "failed"; reason: string }
   | { status: "not_found" };
 
 export type AccountSnapshot = {
   ready: boolean;
   balance: number;
+  /** Locked bonus portion of `balance`; usable as margin, never withdrawable. */
+  bonusBalance: number;
+  /** True until the first live deposit has been approved. */
+  firstDepositBonusEligible: boolean;
+  /** Timestamp of the latest live margin call close-all, if any. */
+  lastMarginCallAt: number | null;
   /** Identity verification state of the live account (KYC). */
   kycStatus: KycStatus;
   kycReason: string | null;

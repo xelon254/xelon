@@ -70,13 +70,27 @@ function statusBadge(request: FundRequest) {
 }
 
 export function WalletView() {
-  const { balance, transactions, requests, mode, kycStatus, kycReason, refresh } =
-    useAccount();
+  const {
+    balance,
+    bonusBalance,
+    transactions,
+    requests,
+    mode,
+    kycStatus,
+    kycReason,
+    refresh,
+  } = useAccount();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"deposit" | "withdraw">("deposit");
   const [refreshing, setRefreshing] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const flash = useFlash(balance);
+  const withdrawableBalance = Math.max(
+    0,
+    Math.round(
+      (balance - Math.min(Math.max(bonusBalance, 0), Math.max(balance, 0))) * 100,
+    ) / 100,
+  );
 
   const deposited = transactions
     .filter((item) => item.type === "deposit")
@@ -229,7 +243,9 @@ export function WalletView() {
           <div className="relative">
             <div className="flex items-center justify-between gap-3">
               <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Available balance
+                {mode === "live" && bonusBalance > 0
+                  ? "Total balance"
+                  : "Available balance"}
               </p>
               <Badge variant="outline" className="font-mono text-[9px]">
                 USD
@@ -247,6 +263,12 @@ export function WalletView() {
             <p className="mt-1.5 text-[12px] text-muted-foreground">
               ≈ {formatKes(kesFromUsd(balance))}
             </p>
+            {mode === "live" && bonusBalance > 0 ? (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Locked bonus {formatMoney(bonusBalance)} · Withdrawable{" "}
+                {formatMoney(withdrawableBalance)}
+              </p>
+            ) : null}
             <div className="mt-5 flex flex-wrap gap-2">
               <Button type="button" onClick={() => openWith("deposit")}>
                 <ArrowDownToLine aria-hidden="true" />
@@ -466,6 +488,9 @@ export function WalletView() {
                       {item.method}
                       {item.kesAmount !== undefined
                         ? ` · ${formatKes(item.kesAmount)}`
+                        : ""}
+                      {item.bonusAmount
+                        ? ` · +${formatMoney(item.bonusAmount)} locked bonus`
                         : ""}{" "}
                       ·{" "}
                       {new Intl.DateTimeFormat("en-US", {

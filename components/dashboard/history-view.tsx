@@ -142,6 +142,11 @@ export function HistoryView() {
                   >
                     {position.side}
                   </Badge>
+                  {position.reason === "margin_call" ? (
+                    <Badge variant="destructive">Margin call</Badge>
+                  ) : position.reason === "stop_out" ? (
+                    <Badge variant="warning">Stop-out</Badge>
+                  ) : null}
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-bold">
                       {position.symbol}{" "}

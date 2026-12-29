@@ -29,6 +29,9 @@ const DELETED_NOTIFICATIONS_KEY = "xelon.deleted-notifications";
 const EMPTY_SNAPSHOT: AccountSnapshot = {
   ready: false,
   balance: 0,
+  bonusBalance: 0,
+  firstDepositBonusEligible: false,
+  lastMarginCallAt: null,
   kycStatus: "unverified",
   kycReason: null,
   positions: [],
@@ -83,7 +86,20 @@ function parsePosition(value: unknown): Position | null {
   }
   const stopLoss = readNumber(value.stop_loss) ?? undefined;
   const takeProfit = readNumber(value.take_profit) ?? undefined;
-  return { id, symbol, side, lots, openPrice, openedAt, stopLoss, takeProfit };
+  const leverage = readAmount(value.leverage) ?? undefined;
+  const usedMargin = readAmount(value.used_margin) ?? undefined;
+  return {
+    id,
+    symbol,
+    side,
+    lots,
+    openPrice,
+    openedAt,
+    stopLoss,
+    takeProfit,
+    leverage,
+    usedMargin,
+  };
 }
 
 const PENDING_TYPES: PendingOrderType[] = [
@@ -153,6 +169,7 @@ function parseClosedPosition(value: unknown): ClosedPosition | null {
   ) {
     return null;
   }
+  const reason = readCloseReason(value.close_reason);
   return {
     id,
     symbol,
@@ -163,7 +180,21 @@ function parseClosedPosition(value: unknown): ClosedPosition | null {
     closePrice,
     closedAt,
     realizedPnl,
+    ...(reason ? { reason } : {}),
   };
+}
+
+function readCloseReason(value: unknown): ClosedPosition["reason"] | undefined {
+  switch (value) {
+    case "manual":
+    case "stop_loss":
+    case "take_profit":
+    case "stop_out":
+    case "margin_call":
+      return value;
+    default:
+      return undefined;
+  }
 }
 
 function parseDepositTransaction(
@@ -176,6 +207,7 @@ function parseDepositTransaction(
   const id = readString(value.id);
   const kesAmount = readNumber(value.amount);
   const creditAmount = readNumber(value.credit_amount);
+  const bonusAmount = readAmount(value.bonus_amount) ?? 0;
   const createdAt = readTimestamp(value.created_at);
   if (!id || kesAmount === null || createdAt === null) {
     return null;
@@ -187,6 +219,7 @@ function parseDepositTransaction(
     method,
     createdAt,
     kesAmount,
+    ...(bonusAmount > 0 ? { bonusAmount } : {}),
   };
 }
 
@@ -215,6 +248,7 @@ function parseCryptoDepositRequest(value: unknown): FundRequest | null {
   const id = readString(value.id);
   const amount = readAmount(value.amount_usd);
   const creditAmount = readAmount(value.credit_amount);
+  const bonusAmount = readAmount(value.bonus_amount) ?? 0;
   const status = readStatus(value.status);
   const createdAt = readTimestamp(value.created_at);
   if (
@@ -232,6 +266,7 @@ function parseCryptoDepositRequest(value: unknown): FundRequest | null {
     status,
     amount,
     amountUsd: creditAmount,
+    ...(bonusAmount > 0 ? { bonusAmount } : {}),
     reference: readString(value.tx_hash),
     phone: null,
     reason: readString(value.rejection_reason),
@@ -260,6 +295,7 @@ function parseDepositRequest(value: unknown): FundRequest | null {
   const id = readString(value.id);
   const amount = readNumber(value.amount);
   const creditAmount = readNumber(value.credit_amount);
+  const bonusAmount = readAmount(value.bonus_amount) ?? 0;
   const status = readStatus(value.status);
   const createdAt = readTimestamp(value.created_at);
   if (!id || amount === null || creditAmount === null || !status || createdAt === null) {
@@ -271,6 +307,7 @@ function parseDepositRequest(value: unknown): FundRequest | null {
     status,
     amount,
     amountUsd: creditAmount,
+    ...(bonusAmount > 0 ? { bonusAmount } : {}),
     reference: readString(value.mpesa_receipt),
     phone: null,
     reason: readString(value.rejection_reason),
@@ -420,7 +457,11 @@ class LiveAccountService implements AccountService {
     if (!phone) {
       return { ok: false, reason: "INVALID_PHONE" };
     }
-    return initiateDeposit({ phone, amount });
+    return initiateDeposit({
+      phone,
+      amount,
+      bonusOptIn: options?.bonusOptIn === true,
+    });
   };
 
   withdraw = async (
@@ -510,7 +551,7 @@ class LiveAccountService implements AccountService {
       const queries = [
           supabase
             .from("profiles")
-            .select("balance, kyc_status, kyc_reason")
+            .select("*")
             .eq("id", user.id)
             .maybeSingle(),
           supabase
@@ -526,20 +567,20 @@ class LiveAccountService implements AccountService {
           supabase
             .from("trade_history")
             .select(
-              "id, symbol, side, lots, open_price, opened_at, close_price, closed_at, realized_pnl",
+              "id, symbol, side, lots, open_price, opened_at, close_price, closed_at, realized_pnl, close_reason",
             )
             .eq("user_id", user.id)
             .order("closed_at", { ascending: false }),
           supabase
             .from("deposit_intents")
-            .select("id, amount, credit_amount, created_at")
+            .select("id, amount, credit_amount, bonus_amount, created_at")
             .eq("user_id", user.id)
             .eq("status", "completed")
             .order("created_at", { ascending: false }),
           supabase
             .from("manual_deposits")
             .select(
-              "id, amount, credit_amount, mpesa_receipt, status, rejection_reason, created_at, processed_at",
+              "id, amount, credit_amount, bonus_amount, mpesa_receipt, status, rejection_reason, created_at, processed_at",
             )
             .eq("user_id", user.id)
             .order("created_at", { ascending: false })
@@ -555,7 +596,7 @@ class LiveAccountService implements AccountService {
           supabase
             .from("crypto_deposits")
             .select(
-              "id, asset, network, amount_usd, credit_amount, tx_hash, status, rejection_reason, created_at, processed_at",
+              "id, asset, network, amount_usd, credit_amount, bonus_amount, tx_hash, status, rejection_reason, created_at, processed_at",
             )
             .eq("user_id", user.id)
             .order("created_at", { ascending: false })
@@ -581,6 +622,40 @@ class LiveAccountService implements AccountService {
 
       const profileRow: unknown = profileResult.data;
       const profileOk = !profileResult.error && isRecord(profileRow);
+      const profileRecord = profileOk
+        ? (profileRow as Record<string, unknown>)
+        : null;
+      const hasBonusBalance = Boolean(
+        profileRecord &&
+          Object.prototype.hasOwnProperty.call(profileRecord, "bonus_balance"),
+      );
+      const hasFirstDepositBonus = Boolean(
+        profileRecord &&
+          Object.prototype.hasOwnProperty.call(
+            profileRecord,
+            "first_deposit_bonus_at",
+          ),
+      );
+      const hasLastMarginCall = Boolean(
+        profileRecord &&
+          Object.prototype.hasOwnProperty.call(profileRecord, "last_margin_call_at"),
+      );
+      const nextBalance = profileOk ? parseBalance(profileRow) : this.state.balance;
+      const nextBonusBalance = hasBonusBalance
+        ? Math.max(
+            0,
+            Math.min(
+              readAmount(profileRecord?.bonus_balance) ?? 0,
+              Math.max(nextBalance, 0),
+            ),
+          )
+        : this.state.bonusBalance;
+      const nextFirstDepositEligible = hasFirstDepositBonus
+        ? readTimestamp(profileRecord?.first_deposit_bonus_at) === null
+        : this.state.firstDepositBonusEligible;
+      const nextLastMarginCallAt = hasLastMarginCall
+        ? readTimestamp(profileRecord?.last_margin_call_at)
+        : this.state.lastMarginCallAt;
       const positionRows: unknown = positionsResult.data;
       const pendingOrderRows: unknown = pendingOrdersResult.data;
       const historyRows: unknown = historyResult.data;
@@ -646,6 +721,7 @@ class LiveAccountService implements AccountService {
                 id: row.id,
                 type: "deposit" as const,
                 amount: row.amountUsd,
+                ...(row.bonusAmount ? { bonusAmount: row.bonusAmount } : {}),
                 method: `Crypto · ${row.asset ?? "Crypto"}${
                   row.network ? ` (${row.network})` : ""
                 }`,
@@ -657,6 +733,7 @@ class LiveAccountService implements AccountService {
             id: `deposit-${row.id}`,
             type: "deposit" as const,
             amount: row.amountUsd,
+            ...(row.bonusAmount ? { bonusAmount: row.bonusAmount } : {}),
             method: "M-Pesa till",
             createdAt: row.processedAt ?? row.createdAt,
             kesAmount: row.amount,
@@ -680,12 +757,15 @@ class LiveAccountService implements AccountService {
 
       this.setState({
         ready: true,
-        balance: profileOk ? parseBalance(profileRow) : this.state.balance,
+        balance: nextBalance,
+        bonusBalance: nextBonusBalance,
+        firstDepositBonusEligible: nextFirstDepositEligible,
+        lastMarginCallAt: nextLastMarginCallAt,
         kycStatus: profileOk
-          ? parseKycStatus((profileRow as Record<string, unknown>).kyc_status)
+          ? parseKycStatus(profileRecord?.kyc_status)
           : this.state.kycStatus,
         kycReason: profileOk
-          ? readString((profileRow as Record<string, unknown>).kyc_reason)
+          ? readString(profileRecord?.kyc_reason)
           : this.state.kycReason,
         positions: positionsResult.error ? this.state.positions : positions,
         pendingOrders: pendingOrdersResult.error

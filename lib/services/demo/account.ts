@@ -32,6 +32,9 @@ const SETTLE_DELAY_MS = 400;
 const SERVER_SNAPSHOT: AccountSnapshot = {
   ready: false,
   balance: INITIAL_BALANCE,
+  bonusBalance: 0,
+  firstDepositBonusEligible: false,
+  lastMarginCallAt: null,
   kycStatus: "unverified",
   kycReason: null,
   positions: [],
@@ -155,7 +158,9 @@ function isClosedPosition(value: unknown): value is ClosedPosition {
     (value.reason === undefined ||
       value.reason === "manual" ||
       value.reason === "stop_loss" ||
-      value.reason === "take_profit")
+      value.reason === "take_profit" ||
+      value.reason === "stop_out" ||
+      value.reason === "margin_call")
   );
 }
 
@@ -465,6 +470,9 @@ class DemoAccountStore implements DemoAccountService {
     this.state = {
       ready: true,
       balance,
+      bonusBalance: 0,
+      firstDepositBonusEligible: false,
+      lastMarginCallAt: null,
       kycStatus: "unverified",
       kycReason: null,
       positions: readArray(storage.getItem(POSITIONS_KEY), isPosition),

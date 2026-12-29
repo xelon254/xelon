@@ -10,6 +10,7 @@ import {
   Clock3,
   Coins,
   CreditCard,
+  Gift,
   IdCard,
   LoaderCircle,
   Smartphone,
@@ -114,10 +115,21 @@ export function DepositModal({
   onOpenChange,
   defaultTab = "deposit",
 }: DepositModalProps) {
-  const { balance, deposit, withdraw, mode, kycStatus, kycReason, refresh } =
-    useAccount();
+  const {
+    balance,
+    bonusBalance,
+    firstDepositBonusEligible,
+    deposit,
+    withdraw,
+    mode,
+    kycStatus,
+    kycReason,
+    refresh,
+  } = useAccount();
   const [tab, setTab] = useState<DepositTab>(defaultTab);
   const [amount, setAmount] = useState("500");
+  const [bonusChoice, setBonusChoice] = useState<boolean | null>(null);
+  const [bonusError, setBonusError] = useState<string | null>(null);
   const [method, setMethod] = useState("card");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -262,6 +274,8 @@ export function DepositModal({
       setStage("form");
       setError(null);
       setPhoneError(null);
+      setBonusChoice(null);
+      setBonusError(null);
       setLiveFlow("instant");
       setCryptoRevealed(false);
       setCryptoWalletId("");
@@ -287,6 +301,7 @@ export function DepositModal({
     if (!open || mode !== "live") {
       return;
     }
+    void refresh().catch(() => undefined);
     void loadCryptoOptions();
     const refreshOnVisible = () => {
       if (document.visibilityState === "visible") {
@@ -362,6 +377,33 @@ export function DepositModal({
             (!liveDeposit || Number.isInteger(amountValue))
           : amountValue > 0 && amountValue <= amountCap);
 
+  const withdrawableBalance = Math.max(
+    0,
+    Math.round(
+      (balance - Math.min(Math.max(bonusBalance, 0), Math.max(balance, 0))) * 100,
+    ) / 100,
+  );
+  const liveDepositAmountUsd = manualDeposit
+    ? manualAmountValid && parsedManualMessage?.ok
+      ? usdFromKes(parsedManualMessage.amount)
+      : 0
+    : liveCrypto
+      ? cryptoAmountValid
+        ? amountValue
+        : 0
+      : liveDeposit && validAmount
+        ? usdFromKes(amountValue)
+        : 0;
+  const estimatedBonusRate = firstDepositBonusEligible
+    ? 1
+    : bonusChoice === true
+      ? 0.5
+      : 0;
+  const estimatedBonus =
+    Math.round(liveDepositAmountUsd * estimatedBonusRate * 100) / 100;
+  const needsBonusChoice =
+    liveDeposit && !firstDepositBonusEligible && bonusChoice === null;
+
   const methodLabel =
     tab === "deposit" && liveCrypto
       ? `Crypto (${selectedCryptoWallet ? `${selectedCryptoWallet.asset} · ${selectedCryptoWallet.network}` : "Crypto"})`
@@ -385,6 +427,8 @@ export function DepositModal({
     setStage("form");
     setError(null);
     setPhoneError(null);
+    setBonusChoice(null);
+    setBonusError(null);
     setLiveFlow("instant");
     setTransactionHash("");
     setTxHashError(null);
@@ -413,6 +457,7 @@ export function DepositModal({
     setStage("form");
     setError(null);
     setPhoneError(null);
+    setBonusError(null);
     setReceiptError(null);
     setTransactionHash("");
     setTxHashError(null);
@@ -442,8 +487,14 @@ export function DepositModal({
     setPhoneError(null);
     setReceiptError(null);
     setTxHashError(null);
+    setBonusError(null);
 
     if (kycBlocked) {
+      return;
+    }
+
+    if (needsBonusChoice) {
+      setBonusError("Choose whether to add the 50% bonus before continuing.");
       return;
     }
 
@@ -491,8 +542,8 @@ export function DepositModal({
       setPhoneError("Enter a valid Safaricom number, e.g. 0712 345 678.");
       return;
     }
-    if (tab === "withdraw" && amountValue > balance) {
-      setError(`You can withdraw up to ${formatMoney(balance)}.`);
+    if (tab === "withdraw" && amountValue > withdrawableBalance) {
+      setError(`You can withdraw up to ${formatMoney(withdrawableBalance)}.`);
       return;
     }
 
@@ -530,6 +581,7 @@ export function DepositModal({
       const result = await submitManualDeposit({
         amount: parsed.amount,
         receipt: parsed.receipt,
+        bonusOptIn: bonusChoice === true,
       });
       if (!result.ok) {
         if (result.error.toLowerCase().includes("receipt")) {
@@ -626,9 +678,11 @@ export function DepositModal({
             "Verify your identity under Verification to unlock withdrawals.",
         });
       } else if (result.reason === "INSUFFICIENT_FUNDS") {
-        setError(`You can withdraw up to ${formatMoney(balance)}.`);
+        setError(`You can withdraw up to ${formatMoney(withdrawableBalance)}.`);
       } else if (result.reason === "INVALID_AMOUNT") {
-        setError(`Enter a withdrawal amount up to ${formatMoney(balance)}.`);
+        setError(
+          `Enter a withdrawal amount up to ${formatMoney(withdrawableBalance)}.`,
+        );
       } else {
         toast.error("Could not request the withdrawal", {
           description: "Please try again.",
@@ -648,7 +702,10 @@ export function DepositModal({
     setStage("processing");
 
     try {
-      const result = await deposit(amountValue, { phone });
+      const result = await deposit(amountValue, {
+        phone,
+        bonusOptIn: bonusChoice === true,
+      });
 
       if (!result.ok) {
         setStage("form");
@@ -715,6 +772,7 @@ export function DepositModal({
         amountUsd: amountValue,
         txHash,
         screenshotAttached,
+        bonusOptIn: bonusChoice === true,
       });
 
       if (!result.ok) {
@@ -775,10 +833,15 @@ export function DepositModal({
         await refresh();
         setStage("form");
         onOpenChange(false);
+        const creditedAmount = Number.isFinite(status.creditedAmount)
+          ? status.creditedAmount
+          : usdFromKes(polledAmount);
         toast.success(`Deposit of ${formatKes(polledAmount)} confirmed`, {
-          description: `Credited ${formatMoney(usdFromKes(polledAmount))}${
-            status.receipt ? ` · M-Pesa receipt ${status.receipt}` : ""
-          }.`,
+          description: `Credited ${formatMoney(creditedAmount)}${
+            status.bonusAmount > 0
+              ? ` (includes ${formatMoney(status.bonusAmount)} locked bonus)`
+              : ""
+          }${status.receipt ? ` · M-Pesa receipt ${status.receipt}` : ""}.`,
         });
         return;
       }
@@ -820,6 +883,12 @@ export function DepositModal({
             {mode === "live"
               ? "STK Push confirms automatically; manual till, crypto, and withdrawals need admin approval."
               : "movements update your account instantly."}
+            {mode === "live" && bonusBalance > 0 ? (
+              <span className="mt-1 block">
+                Locked bonus {formatMoney(bonusBalance)} · Withdrawable{" "}
+                {formatMoney(withdrawableBalance)}
+              </span>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
 
@@ -970,6 +1039,23 @@ export function DepositModal({
             <p className="text-[11px] text-muted-foreground">
               Your balance updates once an admin approves the deposit.
             </p>
+            {firstDepositBonusEligible ? (
+              <p className="text-[11px] text-gain">
+                100% first-deposit bonus
+                {estimatedBonus > 0
+                  ? ` (${formatMoney(estimatedBonus)})`
+                  : ""}{" "}
+                is added automatically on approval. Bonus credit is locked and
+                cannot be withdrawn.
+              </p>
+            ) : bonusChoice === true ? (
+              <p className="text-[11px] text-gain">
+                50% bonus
+                {estimatedBonus > 0 ? ` (${formatMoney(estimatedBonus)})` : ""}{" "}
+                is added on approval. Bonus credit is locked and cannot be
+                withdrawn.
+              </p>
+            ) : null}
           </div>
         ) : stage === "crypto-submitted" ? (
           <div
@@ -1009,6 +1095,23 @@ export function DepositModal({
             <p className="text-[11px] text-muted-foreground">
               Your balance updates only after an admin approves the deposit.
             </p>
+            {firstDepositBonusEligible ? (
+              <p className="text-[11px] text-gain">
+                100% first-deposit bonus
+                {estimatedBonus > 0
+                  ? ` (${formatMoney(estimatedBonus)})`
+                  : ""}{" "}
+                is added automatically on approval. Bonus credit is locked and
+                cannot be withdrawn.
+              </p>
+            ) : bonusChoice === true ? (
+              <p className="text-[11px] text-gain">
+                50% bonus
+                {estimatedBonus > 0 ? ` (${formatMoney(estimatedBonus)})` : ""}{" "}
+                is added on approval. Bonus credit is locked and cannot be
+                withdrawn.
+              </p>
+            ) : null}
           </div>
         ) : stage === "requested" ? (
           <div
@@ -1188,7 +1291,10 @@ export function DepositModal({
                 </p>
               ) : (
                 <p className="text-[11px] text-muted-foreground">
-                  Available to withdraw {formatMoney(balance)}.
+                  Available to withdraw {formatMoney(withdrawableBalance)}.
+                  {liveWithdraw && bonusBalance > 0
+                    ? ` Bonus credit ${formatMoney(bonusBalance)} is locked and cannot be withdrawn.`
+                    : ""}
                   {liveWithdraw
                     ? " Requests are paid after admin confirmation."
                     : ""}
@@ -1208,6 +1314,97 @@ export function DepositModal({
               ) : null}
             </div>
           )}
+
+          {liveDeposit ? (
+            <div
+              className={cn(
+                "space-y-2 rounded-lg border p-3 text-[12px]",
+                firstDepositBonusEligible
+                  ? "border-gain/30 bg-gain/[0.05]"
+                  : "border-primary/20 bg-primary/[0.04]",
+              )}
+              role="group"
+              aria-label="Deposit bonus"
+            >
+              {firstDepositBonusEligible ? (
+                <>
+                  <p className="flex items-center gap-1.5 font-bold text-gain">
+                    <Gift className="h-4 w-4" aria-hidden="true" />
+                    100% first-deposit bonus
+                  </p>
+                  <p className="leading-relaxed text-muted-foreground">
+                    Your first approved deposit gets an automatic 100% bonus.
+                    {estimatedBonus > 0
+                      ? ` Deposit ${formatMoney(liveDepositAmountUsd)} → credited ${formatMoney(liveDepositAmountUsd + estimatedBonus)} (includes ${formatMoney(estimatedBonus)} bonus).`
+                      : ""}
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    Bonus credit is locked: it can be used for margin and
+                    trading, but cannot be withdrawn. Only your deposit and
+                    trading profits are withdrawable.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <Gift className="h-4 w-4 text-brand" aria-hidden="true" />
+                    Add a 50% deposit bonus?
+                  </p>
+                  <p className="leading-relaxed text-muted-foreground">
+                    Choose before paying. Bonus credit is locked: it can be used
+                    for margin and trading, but cannot be withdrawn. Only your
+                    deposit and trading profits are withdrawable.
+                    {bonusChoice === true && estimatedBonus > 0
+                      ? ` Your ${formatMoney(liveDepositAmountUsd)} deposit adds ${formatMoney(estimatedBonus)} bonus credit.`
+                      : ""}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={bonusChoice === true}
+                      onClick={() => {
+                        setBonusChoice(true);
+                        setBonusError(null);
+                        setError(null);
+                      }}
+                      disabled={busy}
+                      className={cn(
+                        "rounded-md border px-3 py-2 text-[12px] font-bold transition-colors",
+                        bonusChoice === true
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-line bg-panel text-foreground hover:bg-accent/60",
+                      )}
+                    >
+                      Yes, add 50%
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={bonusChoice === false}
+                      onClick={() => {
+                        setBonusChoice(false);
+                        setBonusError(null);
+                        setError(null);
+                      }}
+                      disabled={busy}
+                      className={cn(
+                        "rounded-md border px-3 py-2 text-[12px] font-bold transition-colors",
+                        bonusChoice === false
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-line bg-panel text-foreground hover:bg-accent/60",
+                      )}
+                    >
+                      No thanks
+                    </button>
+                  </div>
+                  {bonusError ? (
+                    <p className="text-xs text-loss" role="alert">
+                      {bonusError}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
 
           {(liveDeposit && !manualDeposit && !liveCrypto) || liveWithdraw ? (
             <div className="space-y-2">

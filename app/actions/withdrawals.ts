@@ -35,14 +35,20 @@ export async function requestWithdrawal(input: {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("balance, kyc_status")
+    .select("balance, bonus_balance, kyc_status")
     .eq("id", user.id)
     .maybeSingle();
   if (profile?.kyc_status !== "approved") {
     return { ok: false, reason: "KYC_REQUIRED" };
   }
   const balance = Number(profile?.balance ?? 0);
-  if (!Number.isFinite(balance) || amount > balance) {
+  const bonusBalance = Math.max(0, Number(profile?.bonus_balance ?? 0));
+  const withdrawable = Math.max(
+    0,
+    Math.round((balance - Math.min(bonusBalance, Math.max(balance, 0))) * 100) /
+      100,
+  );
+  if (!Number.isFinite(withdrawable) || amount > withdrawable) {
     return { ok: false, reason: "INSUFFICIENT_FUNDS" };
   }
 

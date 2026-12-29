@@ -470,7 +470,7 @@ export function ChartPanel({
   const quotesRef = useRef(quotes);
   quotesRef.current = quotes;
   const [localTimeframeLabel, setLocalTimeframeLabel] =
-    useState<TimeframeLabel>("1h");
+    useState<TimeframeLabel>("5m");
   const [localPaletteId, setLocalPaletteId] = useLocalStorage<CandlePaletteId>(
     CHART_PALETTE_STORAGE_KEY,
     DEFAULT_CANDLE_PALETTE_ID,
@@ -529,7 +529,7 @@ export function ChartPanel({
   );
   const timeframe =
     timeframes.find((item) => item.label === activeTimeframeLabel) ??
-    timeframes[4];
+    timeframes[1];
 
   function handleTimeframeChange(label: TimeframeLabel) {
     if (onTimeframeChange) {

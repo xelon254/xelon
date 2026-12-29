@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowUpRight, Info, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Info, Plus, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
 
 import { DepositModal } from "@/components/dashboard/deposit-modal";
 import { Badge } from "@/components/ui/badge";
@@ -58,10 +59,17 @@ function Metric({
 
 export function AccountSummary() {
   const { quotes } = useMarketData();
-  const { balance, positions, closedPositions } = useAccount();
+  const {
+    balance,
+    bonusBalance,
+    positions,
+    closedPositions,
+    mode,
+  } = useAccount();
   const leverage = useLeverage();
   const [depositOpen, setDepositOpen] = useState(false);
   const flash = useFlash(balance);
+  const lowMarginToastShown = useRef(false);
 
   const floating = positions.reduce((total, position) => {
     const quote = quotes[position.symbol];
@@ -82,6 +90,13 @@ export function AccountSummary() {
   }, 0);
 
   const usedMargin = positions.reduce((total, position) => {
+    if (
+      typeof position.usedMargin === "number" &&
+      Number.isFinite(position.usedMargin) &&
+      position.usedMargin >= 0
+    ) {
+      return total + position.usedMargin;
+    }
     const instrument = getInstrument(position.symbol);
     return (
       total +
@@ -104,13 +119,59 @@ export function AccountSummary() {
   const equity = balance + floating;
   const freeMargin = equity - usedMargin;
   const marginLevel = usedMargin > 0 ? (equity / usedMargin) * 100 : null;
+  const withdrawableBalance = Math.max(
+    0,
+    Math.round(
+      (balance - Math.min(Math.max(bonusBalance, 0), Math.max(balance, 0))) * 100,
+    ) / 100,
+  );
+  const lowMargin =
+    mode === "live" &&
+    marginLevel !== null &&
+    marginLevel <= 100 &&
+    positions.length > 0;
   const dayPnl = floating + realizedToday;
   const previousEquity = equity - dayPnl;
   const dayPnlPct = previousEquity === 0 ? 0 : (dayPnl / previousEquity) * 100;
   const positive = dayPnl >= 0;
 
+  useEffect(() => {
+    if (!lowMargin) {
+      lowMarginToastShown.current = false;
+      return;
+    }
+    if (!lowMarginToastShown.current) {
+      lowMarginToastShown.current = true;
+      toast.warning("Low margin warning", {
+        id: "low-margin-warning",
+        description:
+          "Your margin level is at or below 100%. Add funds or close positions. If equity reaches $0.00, all open trades are closed automatically.",
+      });
+    }
+  }, [lowMargin]);
+
   return (
     <>
+      {lowMargin ? (
+        <div
+          role="alert"
+          className="mb-3 flex items-start gap-3 rounded-xl border border-loss/35 bg-loss/[0.08] px-4 py-3 text-[12px]"
+        >
+          <TriangleAlert
+            className="mt-0.5 h-4 w-4 shrink-0 text-loss"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-bold text-loss">
+              Low margin — margin level {marginLevel?.toFixed(2)}%
+            </p>
+            <p className="mt-0.5 text-muted-foreground">
+              Add funds or close positions to restore margin. If equity reaches
+              $0.00, all open trades are closed automatically.
+            </p>
+          </div>
+        </div>
+      ) : null}
       <Card className="overflow-hidden">
         <div className="lg:grid lg:grid-cols-[1.45fr_repeat(4,1fr)] lg:divide-x lg:divide-line/70">
           <div className="relative bg-[radial-gradient(ellipse_at_top_left,rgba(255,207,1,0.09),transparent_65%)] p-5">
@@ -161,6 +222,12 @@ export function AccountSummary() {
             <p className="mt-1.5 text-[12px] text-muted-foreground">
               ≈ {formatKes(kesFromUsd(balance))}
             </p>
+            {mode === "live" && bonusBalance > 0 ? (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Locked bonus {formatMoney(bonusBalance)} · Withdrawable{" "}
+                {formatMoney(withdrawableBalance)}
+              </p>
+            ) : null}
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
               <span
                 className={cn(
@@ -221,8 +288,15 @@ export function AccountSummary() {
             <Metric
               label="Margin level"
               value={marginLevel === null ? "—" : `${marginLevel.toFixed(2)}%`}
-              hint={marginLevel === null ? "No open margin" : "Account health"}
-              info="Equity divided by used margin. Below 100% is at risk of a margin call."
+              valueClassName={lowMargin ? "text-loss" : undefined}
+              hint={
+                marginLevel === null
+                  ? "No open margin"
+                  : lowMargin
+                    ? "Low margin"
+                    : "Account health"
+              }
+              info="Equity divided by used margin. At or below 100% triggers a low-margin warning; at $0.00 equity all open trades are closed."
             />
           </div>
         </div>

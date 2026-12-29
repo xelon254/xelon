@@ -460,6 +460,7 @@ export async function submitCryptoDeposit(input: {
   amountUsd: number;
   txHash?: string | null;
   screenshotAttached?: boolean;
+  bonusOptIn?: boolean;
 }): Promise<CryptoDepositActionResult> {
   if (!isUuid(input.walletId)) {
     return { ok: false, error: "Choose a crypto wallet." };
@@ -549,6 +550,7 @@ export async function submitCryptoDeposit(input: {
     credit_amount: amount,
     tx_hash: txHash,
     screenshot_attached: input.screenshotAttached === true,
+    bonus_opt_in: input.bonusOptIn === true,
   });
 
   if (error) {

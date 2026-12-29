@@ -33,6 +33,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function readRowNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
 function logEvent(
   level: "info" | "warn" | "error",
   event: string,
@@ -53,9 +64,15 @@ function mapStatusRow(row: Record<string, unknown>): DepositStatusResult {
   const status = typeof row.status === "string" ? row.status : "";
 
   if (status === "completed") {
+    const bonusAmount = readRowNumber(row.bonus_amount) ?? 0;
+    const creditAmount =
+      readRowNumber(row.credit_amount) ??
+      usdFromKes(readRowNumber(row.amount) ?? 0);
     return {
       status: "completed",
       receipt: typeof row.mpesa_receipt === "string" ? row.mpesa_receipt : "",
+      creditedAmount: Math.round((creditAmount + bonusAmount) * 100) / 100,
+      bonusAmount,
     };
   }
   if (status === "failed" || status === "mismatch") {
@@ -74,6 +91,7 @@ function mapStatusRow(row: Record<string, unknown>): DepositStatusResult {
 export async function initiateDeposit(input: {
   phone: string;
   amount: number;
+  bonusOptIn?: boolean;
 }): Promise<DepositResult> {
   const phone = normalizeKenyanPhone(
     typeof input.phone === "string" ? input.phone : "",
@@ -143,6 +161,7 @@ export async function initiateDeposit(input: {
     credit_amount: usdFromKes(input.amount),
     phone,
     status: "pending",
+    bonus_opt_in: input.bonusOptIn === true,
   });
   if (insertError) {
     logEvent("error", "deposit.intent_insert_failed", {
@@ -253,7 +272,7 @@ export async function checkDepositStatus(
   }
 
   const selectColumns =
-    "status, mpesa_receipt, failure_reason, provider_reference, amount, created_at";
+    "status, mpesa_receipt, failure_reason, provider_reference, amount, credit_amount, bonus_amount, created_at";
 
   const { data, error } = await supabase
     .from("deposit_intents")

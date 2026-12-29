@@ -1,3 +1,4 @@
+import { BonusPopup } from "@/components/landing/bonus-popup";
 import { Hero } from "@/components/landing/hero";
 import { MarketsTable } from "@/components/landing/markets-table";
 import { Navbar } from "@/components/landing/navbar";
@@ -16,6 +17,7 @@ export default function HomePage() {
         <MarketsTable />
       </main>
       <SiteFooter />
+      <BonusPopup />
     </div>
   );
 }

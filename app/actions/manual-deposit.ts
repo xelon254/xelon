@@ -15,6 +15,7 @@ export type DepositActionResult = { ok: true } | { ok: false; error: string };
 export async function submitManualDeposit(input: {
   amount: number;
   receipt: string;
+  bonusOptIn?: boolean;
 }): Promise<DepositActionResult> {
   const receipt = normalizeMpesaReceipt(input.receipt);
   if (!isValidMpesaReceipt(receipt)) {
@@ -46,6 +47,7 @@ export async function submitManualDeposit(input: {
     amount,
     credit_amount: usdFromKes(amount),
     mpesa_receipt: receipt,
+    bonus_opt_in: input.bonusOptIn === true,
   });
 
   if (error) {

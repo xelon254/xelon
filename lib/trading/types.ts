@@ -31,11 +31,19 @@ export type Position = {
   openedAt: number;
   stopLoss?: number;
   takeProfit?: number;
+  /** Live positions retain the leverage and margin reserved when opened. */
+  leverage?: number;
+  usedMargin?: number;
   /** Set briefly after opening for the optimistic "Opening…" state. */
   pendingUntil?: number;
 };
 
-export type CloseReason = "manual" | "stop_loss" | "take_profit";
+export type CloseReason =
+  | "manual"
+  | "stop_loss"
+  | "take_profit"
+  | "stop_out"
+  | "margin_call";
 
 export type ClosedPosition = {
   id: string;
@@ -59,6 +67,8 @@ export type Transaction = {
   createdAt: number;
   /** Original KES amount paid, when the funding currency differs. */
   kesAmount?: number;
+  /** Locked bonus credit granted with this deposit, when any. */
+  bonusAmount?: number;
 };
 
 export type Favorites = Record<string, boolean>;
