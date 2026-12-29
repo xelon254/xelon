@@ -6,17 +6,48 @@ import { Toaster } from "@/components/ui/toaster";
 
 import "./globals.css";
 
+const defaultTitle = "Xelon Market — Trade the world's markets";
+const defaultDescription =
+  "Trade forex, metals, crypto, and synthetic indices on Xelon Market — zero spreads, leverage up to 1:Unlimited, and instant execution from one focused workspace.";
+const shareImageAlt = "Xelon Market — trade, invest, grow";
+
 export const metadata: Metadata = {
   title: {
-    default: "Xelon Market — Trade the world's markets",
+    default: defaultTitle,
     template: "%s · Xelon Market",
   },
-  description:
-    "Trade forex, metals, crypto, and synthetic indices on Xelon Market — zero spreads, leverage up to 1:Unlimited, and instant execution from one focused workspace.",
+  description: defaultDescription,
   applicationName: "Xelon Market",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL ?? "https://xelonmarkets.tech",
   ),
+  openGraph: {
+    type: "website",
+    siteName: "Xelon Market",
+    locale: "en_US",
+    title: defaultTitle,
+    description: defaultDescription,
+    images: [
+      {
+        url: "/brand/xelon-market-og.jpg",
+        width: 1200,
+        height: 630,
+        type: "image/jpeg",
+        alt: shareImageAlt,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: defaultTitle,
+    description: defaultDescription,
+    images: [
+      {
+        url: "/brand/xelon-market-og.jpg",
+        alt: shareImageAlt,
+      },
+    ],
+  },
 };
 
 export const viewport: Viewport = {
