@@ -1124,6 +1124,7 @@ export function ChartPanel({
       drawingColor={activeDrawingColor}
       drawingNoteShape={activeDrawingNoteShape}
       drawingScope={symbol}
+      zoomScope={symbol}
       onDrawingsChange={handleDrawingsChange}
       onDrawingToolChange={handleDrawingToolChange}
     />

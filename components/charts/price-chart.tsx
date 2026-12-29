@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { X } from "lucide-react";
 import {
@@ -15,13 +15,23 @@ import {
   type HistogramData,
   type IChartApi,
   type IPriceLine,
+  type IPriceScaleApi,
   type ISeriesApi,
   type LineData,
+  type LogicalRange,
   type UTCTimestamp,
 } from "lightweight-charts";
 
 import type { Candle } from "@/lib/mock/ohlc";
 import type { CandlePalette } from "@/lib/trading/chart-palette";
+import {
+  readChartZoom,
+  subscribeChartZoom,
+  updateChartZoom,
+  type ChartZoomPatch,
+  type ChartZoomRange,
+  type ChartZoomState,
+} from "@/lib/trading/chart-zoom";
 import {
   DEFAULT_DRAWING_COLOR_ID,
   DEFAULT_NOTE_SHAPE,
@@ -133,6 +143,8 @@ type PriceChartProps = {
   drawingNoteShape?: NoteShape;
   /** Changing this resets in-progress drawing state (e.g. symbol switch). */
   drawingScope?: string;
+  /** Per-symbol device storage key for retained horizontal/vertical zoom. */
+  zoomScope?: string;
   onDrawingsChange?: (next: ChartDrawing[]) => void;
   onDrawingToolChange?: (tool: DrawingTool | null) => void;
 };
@@ -289,6 +301,109 @@ function syncPlainLabels(
 
 const NO_INDICATORS: IndicatorConfig[] = [];
 const NO_DRAWINGS: ChartDrawing[] = [];
+
+type ChartHorizontalState = {
+  visibleBars: number;
+  rightOffset: number;
+};
+
+function horizontalFromZoomState(
+  state: ChartZoomState | null,
+): ChartHorizontalState | null {
+  if (
+    state &&
+    typeof state.visibleBars === "number" &&
+    typeof state.rightOffset === "number" &&
+    Number.isFinite(state.visibleBars) &&
+    Number.isFinite(state.rightOffset) &&
+    state.visibleBars >= 1
+  ) {
+    return { visibleBars: state.visibleBars, rightOffset: state.rightOffset };
+  }
+  return null;
+}
+
+function horizontalStatesClose(
+  first: ChartHorizontalState | null | undefined,
+  second: ChartHorizontalState | null | undefined,
+) {
+  if (!first || !second) {
+    return first === second;
+  }
+  return (
+    Math.abs(first.visibleBars - second.visibleBars) < 0.001 &&
+    Math.abs(first.rightOffset - second.rightOffset) < 0.001
+  );
+}
+
+function isValidPriceRange(range: unknown): range is ChartZoomRange {
+  if (!range || typeof range !== "object") {
+    return false;
+  }
+  const { from, to } = range as ChartZoomRange;
+  return Number.isFinite(from) && Number.isFinite(to) && from > 0 && to > from;
+}
+
+function priceRangesClose(
+  first: ChartZoomRange | null | undefined,
+  second: ChartZoomRange | null | undefined,
+) {
+  if (!first || !second) {
+    return first === second;
+  }
+  return (
+    Math.abs(first.from - second.from) < 1e-9 &&
+    Math.abs(first.to - second.to) < 1e-9
+  );
+}
+
+function ensureLatestInPriceRange(
+  range: ChartZoomRange,
+  latest: number,
+  previousClose?: number,
+): ChartZoomRange {
+  if (!isValidPriceRange(range) || !Number.isFinite(latest)) {
+    return range;
+  }
+  const low =
+    typeof previousClose === "number" && Number.isFinite(previousClose)
+      ? Math.min(latest, previousClose)
+      : latest;
+  const high =
+    typeof previousClose === "number" && Number.isFinite(previousClose)
+      ? Math.max(latest, previousClose)
+      : latest;
+  const span = range.to - range.from;
+  const margin = span * 0.08;
+  const tolerance = span * 1e-9;
+  const desiredSpan = high - low + margin * 2;
+
+  if (desiredSpan > span * 1.000001) {
+    const center = (low + high) / 2;
+    return {
+      from: center - desiredSpan / 2,
+      to: center + desiredSpan / 2,
+    };
+  }
+
+  let from = range.from;
+  let to = range.to;
+  if (low - margin < from - tolerance) {
+    from = low - margin;
+    to = from + span;
+  } else if (high + margin > to + tolerance) {
+    to = high + margin;
+    from = to - span;
+  }
+
+  if (
+    Math.abs(from - range.from) < 1e-12 &&
+    Math.abs(to - range.to) < 1e-12
+  ) {
+    return range;
+  }
+  return { from, to };
+}
 
 function clampDrawingPrice(value: number, precision: number): number {
   const digits = Math.min(8, Math.max(0, Math.round(precision)));
@@ -455,6 +570,7 @@ export function PriceChart({
   drawingColor = DEFAULT_DRAWING_COLOR_ID,
   drawingNoteShape = DEFAULT_NOTE_SHAPE,
   drawingScope,
+  zoomScope,
   onDrawingsChange,
   onDrawingToolChange,
 }: PriceChartProps) {
@@ -462,7 +578,27 @@ export function PriceChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const lastCandleRef = useRef<Candle | null>(null);
-  const fittedIntervalRef = useRef<number | null>(null);
+  const resolvedZoomScope = zoomScope ?? drawingScope ?? "default";
+  const zoomKeyRef = useRef(resolvedZoomScope);
+  zoomKeyRef.current = resolvedZoomScope;
+  const zoomStateRef = useRef<ChartZoomState | null>(null);
+  const activeHorizontalRef = useRef<ChartHorizontalState | null>(null);
+  const lastChartRef = useRef<IChartApi | null>(null);
+  const lastZoomKeyRef = useRef<string | null>(null);
+  const lastIntervalRef = useRef<number | null>(null);
+  const lastIndexRef = useRef(-1);
+  const syncingViewportRef = useRef(false);
+  const syncViewportFrameRef = useRef<number | null>(null);
+  const pendingHorizontalSaveRef = useRef<{
+    key: string;
+    horizontal: ChartHorizontalState;
+    timer: number;
+  } | null>(null);
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const intervalRef = useRef(intervalSec);
+  intervalRef.current = intervalSec;
+  const instanceId = useId();
   const overlaysRef = useRef<Map<string, OverlayEntry>>(new Map());
   const indicatorSeriesRef = useRef<Map<string, IndicatorSeriesBinding>>(
     new Map(),
@@ -567,6 +703,151 @@ export function PriceChart({
   drawingNoteShapeRef.current = drawingNoteShape;
   onDrawingsChangeRef.current = onDrawingsChange;
   onDrawingToolChangeRef.current = onDrawingToolChange;
+
+  function persistZoom(key: string, patch: ChartZoomPatch) {
+    const next = updateChartZoom(key, instanceId, patch);
+    if (zoomKeyRef.current === key) {
+      zoomStateRef.current = next;
+    }
+    return next;
+  }
+
+  function flushPendingHorizontalSave() {
+    const pending = pendingHorizontalSaveRef.current;
+    if (!pending) {
+      return;
+    }
+    window.clearTimeout(pending.timer);
+    pendingHorizontalSaveRef.current = null;
+    persistZoom(pending.key, {
+      visibleBars: pending.horizontal.visibleBars,
+      rightOffset: pending.horizontal.rightOffset,
+    });
+  }
+
+  function queueHorizontalSave(key: string, horizontal: ChartHorizontalState) {
+    const pending = pendingHorizontalSaveRef.current;
+    if (pending) {
+      window.clearTimeout(pending.timer);
+    }
+    const timer = window.setTimeout(() => {
+      const current = pendingHorizontalSaveRef.current;
+      if (!current || current.timer !== timer) {
+        return;
+      }
+      pendingHorizontalSaveRef.current = null;
+      persistZoom(current.key, {
+        visibleBars: current.horizontal.visibleBars,
+        rightOffset: current.horizontal.rightOffset,
+      });
+    }, 140);
+    pendingHorizontalSaveRef.current = { key, horizontal, timer };
+  }
+
+  function beginViewportSync() {
+    syncingViewportRef.current = true;
+    if (syncViewportFrameRef.current !== null) {
+      window.cancelAnimationFrame(syncViewportFrameRef.current);
+      syncViewportFrameRef.current = null;
+    }
+  }
+
+  function endViewportSyncSoon() {
+    if (syncViewportFrameRef.current !== null) {
+      window.cancelAnimationFrame(syncViewportFrameRef.current);
+    }
+    syncViewportFrameRef.current = window.requestAnimationFrame(() => {
+      syncViewportFrameRef.current = null;
+      syncingViewportRef.current = false;
+    });
+  }
+
+  function applyHorizontalToChart(
+    chart: IChartApi,
+    horizontal: ChartHorizontalState,
+    lastIndex: number,
+  ) {
+    if (lastIndex < 0) {
+      return;
+    }
+    const visibleBars = Math.max(1, horizontal.visibleBars);
+    const to = lastIndex + horizontal.rightOffset;
+    const from = to - visibleBars;
+    chart.timeScale().setVisibleLogicalRange({ from, to });
+    activeHorizontalRef.current = {
+      visibleBars,
+      rightOffset: horizontal.rightOffset,
+    };
+  }
+
+  function latestPriceBounds() {
+    const last = lastCandleRef.current;
+    const live = livePriceRef.current;
+    if (Number.isFinite(live) && live > 0) {
+      return {
+        latest: live,
+        previousClose: last ? last.close : live,
+      };
+    }
+    if (last) {
+      return { latest: last.close, previousClose: last.close };
+    }
+    return null;
+  }
+
+  function syncVerticalToLatest(forceApply = false) {
+    const chart = chartRef.current;
+    const priceScale = chart?.priceScale("right");
+    const stored = zoomStateRef.current?.priceRange;
+    if (!chart || !priceScale || !stored) {
+      return;
+    }
+    const bounds = latestPriceBounds();
+    if (!bounds) {
+      return;
+    }
+    const next = ensureLatestInPriceRange(
+      stored,
+      bounds.latest,
+      bounds.previousClose,
+    );
+    if (!forceApply && priceRangesClose(next, stored)) {
+      return;
+    }
+    priceScale.setVisibleRange(next);
+    if (!priceRangesClose(next, stored)) {
+      persistZoom(zoomKeyRef.current, { priceRange: next });
+    }
+  }
+
+  function fitPriceScaleToLines(priceScale: IPriceScaleApi) {
+    const prices = linesRef.current
+      .map((line) => line.price)
+      .filter((price) => Number.isFinite(price) && price > 0);
+    if (prices.length === 0) {
+      // No order levels: hand the price axis back to candle autoscaling.
+      priceScale.setAutoScale(true);
+      return;
+    }
+    if (candlesRef.current.length === 0) {
+      return;
+    }
+
+    let min = Math.min(...prices);
+    let max = Math.max(...prices);
+    for (const candle of candlesRef.current) {
+      if (candle.low < min) {
+        min = candle.low;
+      }
+      if (candle.high > max) {
+        max = candle.high;
+      }
+    }
+    const span = Math.max(max - min, Math.abs(max) * 0.001, 1e-6);
+    const pad = span * 0.08;
+    priceScale.setAutoScale(false);
+    priceScale.setVisibleRange({ from: min - pad, to: max + pad });
+  }
 
   function selectDrawing(id: string | null) {
     selectedDrawingIdRef.current = id;
@@ -761,6 +1042,52 @@ export function PriceChart({
   }, []);
 
   useEffect(() => {
+    const key = resolvedZoomScope;
+    const initial = readChartZoom(key);
+    zoomStateRef.current = initial;
+    if (lastZoomKeyRef.current !== key) {
+      activeHorizontalRef.current = horizontalFromZoomState(initial);
+    }
+
+    const unsubscribe = subscribeChartZoom(key, (state, source) => {
+      const previous = zoomStateRef.current;
+      zoomStateRef.current = state;
+      if (source === instanceId) {
+        return;
+      }
+      const chart = chartRef.current;
+      if (!chart || lastZoomKeyRef.current !== key) {
+        return;
+      }
+      const horizontal = horizontalFromZoomState(state);
+      const lastIndex = lastIndexRef.current;
+      if (horizontal && lastIndex >= 0) {
+        const current = activeHorizontalRef.current;
+        if (!current || !horizontalStatesClose(current, horizontal)) {
+          beginViewportSync();
+          applyHorizontalToChart(chart, horizontal, lastIndex);
+          endViewportSyncSoon();
+        }
+      }
+      const priceScale = chart.priceScale("right");
+      const storedPriceRange = state?.priceRange;
+      if (storedPriceRange) {
+        const currentRange = priceScale.getVisibleRange();
+        if (!currentRange || !priceRangesClose(currentRange, storedPriceRange)) {
+          priceScale.setVisibleRange(storedPriceRange);
+        }
+      } else if (previous?.priceRange) {
+        priceScale.setAutoScale(true);
+      }
+    });
+
+    return () => {
+      flushPendingHorizontalSave();
+      unsubscribe();
+    };
+  }, [resolvedZoomScope]);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container || !fontsReady) {
       return;
@@ -852,7 +1179,6 @@ export function PriceChart({
     seriesRef.current = series;
     overlaysRef.current.clear();
     indicatorSeriesRef.current.clear();
-    fittedIntervalRef.current = null;
     const drawingPrimitive = new ChartDrawingsPrimitive();
     series.attachPrimitive(drawingPrimitive);
     drawingPrimitiveRef.current = drawingPrimitive;
@@ -1651,10 +1977,152 @@ export function PriceChart({
       }
     }
 
+    type PriceGesture = {
+      key: string;
+      startAutoScale: boolean;
+      startRange: ChartZoomRange | null;
+    };
+    let priceGesture: PriceGesture | null = null;
+    let priceCaptureFrame: number | null = null;
+
+    function handleLogicalRangeChange(range: LogicalRange | null) {
+      if (!range || syncingViewportRef.current) {
+        return;
+      }
+      const lastIndex = lastIndexRef.current;
+      if (lastIndex < 0) {
+        return;
+      }
+      const visibleBars = range.to - range.from;
+      if (!Number.isFinite(visibleBars) || visibleBars < 1) {
+        return;
+      }
+      const horizontal: ChartHorizontalState = {
+        visibleBars,
+        rightOffset: range.to - lastIndex,
+      };
+      const current = activeHorizontalRef.current;
+      if (current && horizontalStatesClose(current, horizontal)) {
+        return;
+      }
+      activeHorizontalRef.current = horizontal;
+      queueHorizontalSave(zoomKeyRef.current, horizontal);
+    }
+
+    function isOnPriceAxis(clientX: number, clientY: number) {
+      const rect = container!.getBoundingClientRect();
+      const localX = clientX - rect.left;
+      const localY = clientY - rect.top;
+      const bounds = mainPaneBounds();
+      return (
+        localX >= bounds.width &&
+        localX <= rect.width &&
+        localY >= 0 &&
+        localY <= bounds.height
+      );
+    }
+
+    function canScaleFromAxis() {
+      if (drawingToolRef.current || pendingNoteRef.current) {
+        return false;
+      }
+      return chart.options().handleScale !== false;
+    }
+
+    function schedulePriceCapture(
+      gesture: PriceGesture | null,
+      resetKey: string | null = null,
+    ) {
+      if (priceCaptureFrame !== null) {
+        window.cancelAnimationFrame(priceCaptureFrame);
+      }
+      priceCaptureFrame = window.requestAnimationFrame(() => {
+        priceCaptureFrame = null;
+        if (chartRef.current !== chart) {
+          return;
+        }
+        const priceScale = chart.priceScale("right");
+        if (resetKey) {
+          if (zoomKeyRef.current !== resetKey) {
+            return;
+          }
+          priceScale.setAutoScale(true);
+          persistZoom(resetKey, { priceRange: null });
+          return;
+        }
+        if (!gesture || zoomKeyRef.current !== gesture.key) {
+          return;
+        }
+        const range = priceScale.getVisibleRange();
+        if (priceScale.options().autoScale) {
+          if (
+            gesture.startAutoScale &&
+            (gesture.startRange
+              ? priceRangesClose(gesture.startRange, range)
+              : !range)
+          ) {
+            return;
+          }
+          persistZoom(gesture.key, { priceRange: null });
+          return;
+        }
+        if (!isValidPriceRange(range)) {
+          return;
+        }
+        if (
+          !gesture.startAutoScale &&
+          gesture.startRange &&
+          priceRangesClose(gesture.startRange, range)
+        ) {
+          return;
+        }
+        persistZoom(gesture.key, { priceRange: range });
+      });
+    }
+
+    function handlePriceAxisPointerDown(event: PointerEvent) {
+      if (!canScaleFromAxis() || !isOnPriceAxis(event.clientX, event.clientY)) {
+        return;
+      }
+      const priceScale = chart.priceScale("right");
+      const range = priceScale.getVisibleRange();
+      priceGesture = {
+        key: zoomKeyRef.current,
+        startAutoScale: Boolean(priceScale.options().autoScale),
+        startRange: isValidPriceRange(range)
+          ? { from: range.from, to: range.to }
+          : null,
+      };
+    }
+
+    function handlePriceAxisPointerEnd() {
+      const gesture = priceGesture;
+      if (!gesture) {
+        return;
+      }
+      priceGesture = null;
+      schedulePriceCapture(gesture);
+    }
+
+    function handlePriceAxisDoubleClick(event: MouseEvent) {
+      if (!canScaleFromAxis() || !isOnPriceAxis(event.clientX, event.clientY)) {
+        return;
+      }
+      priceGesture = null;
+      schedulePriceCapture(null, zoomKeyRef.current);
+    }
+
+    const timeScale = chart.timeScale();
+    timeScale.subscribeVisibleLogicalRangeChange(handleLogicalRangeChange);
+
     container.addEventListener("pointerdown", handlePointerDown, true);
     container.addEventListener("pointermove", handlePointerMove, true);
     container.addEventListener("pointerup", finishDrag, true);
     container.addEventListener("pointercancel", finishDrag, true);
+    container.addEventListener("pointerdown", handlePriceAxisPointerDown, true);
+    container.addEventListener("pointerup", handlePriceAxisPointerEnd, true);
+    container.addEventListener("pointercancel", handlePriceAxisPointerEnd, true);
+    container.addEventListener("dblclick", handlePriceAxisDoubleClick, true);
     container.addEventListener("touchstart", handleTouchStart, {
       capture: true,
       passive: false,
@@ -1666,12 +2134,44 @@ export function PriceChart({
       if (activeDrag?.holdTimer != null) {
         window.clearTimeout(activeDrag.holdTimer);
       }
+      if (priceCaptureFrame !== null) {
+        window.cancelAnimationFrame(priceCaptureFrame);
+        priceCaptureFrame = null;
+      }
+      timeScale.unsubscribeVisibleLogicalRangeChange(handleLogicalRangeChange);
       container.removeEventListener("pointerdown", handlePointerDown, true);
       container.removeEventListener("pointermove", handlePointerMove, true);
       container.removeEventListener("pointerup", finishDrag, true);
       container.removeEventListener("pointercancel", finishDrag, true);
+      container.removeEventListener(
+        "pointerdown",
+        handlePriceAxisPointerDown,
+        true,
+      );
+      container.removeEventListener(
+        "pointerup",
+        handlePriceAxisPointerEnd,
+        true,
+      );
+      container.removeEventListener(
+        "pointercancel",
+        handlePriceAxisPointerEnd,
+        true,
+      );
+      container.removeEventListener("dblclick", handlePriceAxisDoubleClick, true);
       container.removeEventListener("touchstart", handleTouchStart, true);
       container.removeEventListener("contextmenu", handleContextMenu, true);
+      flushPendingHorizontalSave();
+      if (syncViewportFrameRef.current !== null) {
+        window.cancelAnimationFrame(syncViewportFrameRef.current);
+        syncViewportFrameRef.current = null;
+      }
+      syncingViewportRef.current = false;
+      activeHorizontalRef.current = null;
+      lastChartRef.current = null;
+      lastZoomKeyRef.current = null;
+      lastIntervalRef.current = null;
+      lastIndexRef.current = -1;
       draggingRef.current = null;
       drawingDragRef.current = null;
       previewLineRef.current = null;
@@ -1947,8 +2447,9 @@ export function PriceChart({
   }, [computedIndicators, chartVersion, isLight, palette]);
 
   useEffect(() => {
+    const chart = chartRef.current;
     const series = seriesRef.current;
-    if (!series || candles.length === 0) {
+    if (!chart || !series || candles.length === 0) {
       return;
     }
 
@@ -1964,16 +2465,55 @@ export function PriceChart({
       low: candle.low,
       close: candle.close,
     }));
+    const nextLastIndex = nextCandles.length - 1;
+    const currentZoomKey = resolvedZoomScope;
+    const chartChanged = lastChartRef.current !== chart;
+    const scopeChanged = lastZoomKeyRef.current !== currentZoomKey;
+    const intervalChanged = lastIntervalRef.current !== intervalSec;
+    const resetView = chartChanged || scopeChanged || intervalChanged;
+    const savedZoom = readChartZoom(currentZoomKey);
+    let horizontal: ChartHorizontalState | null = null;
 
-    series.setData(data);
-    lastCandleRef.current = nextCandles[nextCandles.length - 1];
-    // Refitting on every refresh would undo the user's zoom while live
-    // candles poll in; only fit when the timeframe changes or on first load.
-    if (fittedIntervalRef.current !== intervalSec) {
-      fittedIntervalRef.current = intervalSec;
-      chartRef.current?.timeScale().fitContent();
+    if (resetView) {
+      horizontal = horizontalFromZoomState(savedZoom);
+    } else {
+      const liveRange = chart.timeScale().getVisibleLogicalRange();
+      const previousLastIndex = lastIndexRef.current;
+      if (liveRange && previousLastIndex >= 0) {
+        const visibleBars = liveRange.to - liveRange.from;
+        if (Number.isFinite(visibleBars) && visibleBars >= 1) {
+          horizontal = {
+            visibleBars,
+            rightOffset: liveRange.to - previousLastIndex,
+          };
+        }
+      }
+      horizontal =
+        horizontal ??
+        activeHorizontalRef.current ??
+        horizontalFromZoomState(savedZoom);
     }
-  }, [candles, isLight, intervalSec, chartVersion]);
+
+    beginViewportSync();
+    series.setData(data);
+    lastCandleRef.current = nextCandles[nextLastIndex];
+    lastIndexRef.current = nextLastIndex;
+    lastChartRef.current = chart;
+    lastZoomKeyRef.current = currentZoomKey;
+    lastIntervalRef.current = intervalSec;
+
+    if (horizontal) {
+      applyHorizontalToChart(chart, horizontal, nextLastIndex);
+    } else if (resetView) {
+      chart.timeScale().fitContent();
+    }
+
+    if (savedZoom?.priceRange) {
+      zoomStateRef.current = savedZoom;
+      syncVerticalToLatest(true);
+    }
+    endViewportSyncSoon();
+  }, [candles, isLight, intervalSec, chartVersion, resolvedZoomScope]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1982,33 +2522,19 @@ export function PriceChart({
       return;
     }
 
-    const prices = lines
-      .map((line) => line.price)
-      .filter((price) => Number.isFinite(price) && price > 0);
-    if (prices.length === 0) {
-      // No order levels: hand the price axis back to candle autoscaling.
-      priceScale.setAutoScale(true);
-      return;
-    }
-    if (!candlesReady) {
+    if (zoomStateRef.current?.priceRange) {
+      syncVerticalToLatest(true);
       return;
     }
 
-    let min = Math.min(...prices);
-    let max = Math.max(...prices);
-    for (const candle of candlesRef.current) {
-      if (candle.low < min) {
-        min = candle.low;
-      }
-      if (candle.high > max) {
-        max = candle.high;
-      }
-    }
-    const span = Math.max(max - min, Math.abs(max) * 0.001, 1e-6);
-    const pad = span * 0.08;
-    priceScale.setAutoScale(false);
-    priceScale.setVisibleRange({ from: min - pad, to: max + pad });
-  }, [lines, chartVersion, candlesReady]);
+    fitPriceScaleToLines(priceScale);
+  }, [
+    lines,
+    chartVersion,
+    candlesReady,
+    intervalSec,
+    resolvedZoomScope,
+  ]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -2036,6 +2562,7 @@ export function PriceChart({
         low: next.low,
         close: next.close,
       });
+      syncVerticalToLatest();
       return;
     }
 
@@ -2053,6 +2580,7 @@ export function PriceChart({
       low: updated.low,
       close: updated.close,
     });
+    syncVerticalToLatest();
   }, [livePrice, intervalSec]);
 
   return (
