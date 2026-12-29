@@ -405,7 +405,7 @@ export function WalletView() {
                   ) : (
                     <p className="mt-2 text-[11px] text-muted-foreground">
                       {isCrypto
-                        ? "Your balance updates after an admin verifies the transaction on-chain."
+                        ? "Your balance updates after an admin confirms your payment."
                         : isDeposit
                           ? "Your balance updates once an admin approves this deposit."
                           : "Funds are sent after an admin confirms this request."}

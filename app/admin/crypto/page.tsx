@@ -39,7 +39,8 @@ type DepositRecord = {
   explorer_tx_base_url: string | null;
   amount_usd: number | string;
   credit_amount: number | string;
-  tx_hash: string;
+  tx_hash: string | null;
+  screenshot_attached: boolean;
   status: "pending" | "approved" | "rejected";
   rejection_reason: string | null;
   created_at: string;
@@ -58,7 +59,7 @@ export default async function AdminCryptoPage() {
     supabase
       .from("crypto_deposits")
       .select(
-        "id, user_id, wallet_code, asset, network, wallet_address, explorer_tx_base_url, amount_usd, credit_amount, tx_hash, status, rejection_reason, created_at, processed_at",
+        "id, user_id, wallet_code, asset, network, wallet_address, explorer_tx_base_url, amount_usd, credit_amount, tx_hash, screenshot_attached, status, rejection_reason, created_at, processed_at",
       )
       .order("created_at", { ascending: false })
       .limit(200),
@@ -131,7 +132,8 @@ export default async function AdminCryptoPage() {
       null,
     amountUsd: Number(row.amount_usd),
     creditUsd: Number(row.credit_amount),
-    txHash: row.tx_hash,
+    txHash: row.tx_hash ?? null,
+    screenshotAttached: row.screenshot_attached === true,
     status: row.status,
     rejectionReason: row.rejection_reason,
     createdAt: row.created_at,

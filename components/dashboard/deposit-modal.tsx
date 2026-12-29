@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import {
   ArrowDownToLine,
@@ -131,12 +131,18 @@ export function DepositModal({
   const [cryptoWalletId, setCryptoWalletId] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
   const [txHashError, setTxHashError] = useState<string | null>(null);
+  const [cryptoScreenshot, setCryptoScreenshot] = useState<{
+    name: string;
+    url: string;
+  } | null>(null);
+  const [screenshotError, setScreenshotError] = useState<string | null>(null);
   const [cryptoSubmitting, setCryptoSubmitting] = useState(false);
   const [cryptoSentSummary, setCryptoSentSummary] = useState<{
     amount: number;
     asset: string;
     network: string;
-    txHash: string;
+    txHash: string | null;
+    screenshotAttached: boolean;
   } | null>(null);
   const [mpesaMessage, setMpesaMessage] = useState("");
   const [receiptError, setReceiptError] = useState<string | null>(null);
@@ -150,12 +156,57 @@ export function DepositModal({
   const pollToken = useRef(0);
   const cryptoLoadToken = useRef(0);
   const cryptoRevealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cryptoScreenshotUrlRef = useRef<string | null>(null);
+  const cryptoScreenshotInputRef = useRef<HTMLInputElement | null>(null);
 
   function clearCryptoRevealTimer() {
     if (cryptoRevealTimer.current) {
       clearTimeout(cryptoRevealTimer.current);
       cryptoRevealTimer.current = null;
     }
+  }
+
+  function clearCryptoScreenshot() {
+    if (cryptoScreenshotUrlRef.current) {
+      URL.revokeObjectURL(cryptoScreenshotUrlRef.current);
+      cryptoScreenshotUrlRef.current = null;
+    }
+    setCryptoScreenshot(null);
+    setScreenshotError(null);
+    if (cryptoScreenshotInputRef.current) {
+      cryptoScreenshotInputRef.current.value = "";
+    }
+  }
+
+  function handleCryptoScreenshotChange(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    if (cryptoScreenshotUrlRef.current) {
+      URL.revokeObjectURL(cryptoScreenshotUrlRef.current);
+      cryptoScreenshotUrlRef.current = null;
+    }
+    setCryptoScreenshot(null);
+    setScreenshotError(null);
+    setError(null);
+
+    if (!file.type.startsWith("image/")) {
+      event.target.value = "";
+      setScreenshotError("Choose an image file to preview your screenshot.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      event.target.value = "";
+      setScreenshotError("Screenshot preview must be 10 MB or smaller.");
+      return;
+    }
+
+    const url = URL.createObjectURL(file);
+    cryptoScreenshotUrlRef.current = url;
+    setCryptoScreenshot({ name: file.name, url });
   }
 
   async function loadCryptoOptions(options?: { silent?: boolean }) {
@@ -198,6 +249,10 @@ export function DepositModal({
         clearTimeout(cryptoRevealTimer.current);
         cryptoRevealTimer.current = null;
       }
+      if (cryptoScreenshotUrlRef.current) {
+        URL.revokeObjectURL(cryptoScreenshotUrlRef.current);
+        cryptoScreenshotUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -212,6 +267,7 @@ export function DepositModal({
       setCryptoWalletId("");
       setTransactionHash("");
       setTxHashError(null);
+      clearCryptoScreenshot();
       setCryptoSubmitting(false);
       setCryptoSentSummary(null);
       setMpesaMessage("");
@@ -268,6 +324,7 @@ export function DepositModal({
   const selectedCryptoWallet =
     cryptoOptions?.wallets.find((item) => item.id === cryptoWalletId) ?? null;
   const normalizedTxHash = normalizeCryptoTransactionHash(transactionHash);
+  const hasTxHashInput = transactionHash.trim().length > 0;
 
   const amountValue = Number.parseFloat(amount);
   const depositMin = liveCrypto
@@ -331,6 +388,7 @@ export function DepositModal({
     setLiveFlow("instant");
     setTransactionHash("");
     setTxHashError(null);
+    clearCryptoScreenshot();
     setCryptoSentSummary(null);
     setMpesaMessage("");
     setReceiptError(null);
@@ -358,6 +416,7 @@ export function DepositModal({
     setReceiptError(null);
     setTransactionHash("");
     setTxHashError(null);
+    clearCryptoScreenshot();
     setCryptoSentSummary(null);
     pollToken.current += 1;
     if (next === "crypto") {
@@ -418,9 +477,9 @@ export function DepositModal({
         setError("Choose a crypto wallet.");
         return;
       }
-      if (!normalizedTxHash) {
+      if (hasTxHashInput && !normalizedTxHash) {
         setTxHashError(
-          "Enter the 64-character transaction hash from your wallet or block explorer.",
+          "Transaction hash looks invalid. Check it or leave the field blank.",
         );
         return;
       }
@@ -635,13 +694,17 @@ export function DepositModal({
       setError("Choose a crypto wallet.");
       return;
     }
-    const txHash = normalizeCryptoTransactionHash(transactionHash);
-    if (!txHash) {
-      setTxHashError(
-        "Enter the 64-character transaction hash from your wallet or block explorer.",
-      );
-      return;
+    let txHash: string | null = null;
+    if (transactionHash.trim()) {
+      txHash = normalizeCryptoTransactionHash(transactionHash);
+      if (!txHash) {
+        setTxHashError(
+          "Transaction hash looks invalid. Check it or leave the field blank.",
+        );
+        return;
+      }
     }
+    const screenshotAttached = cryptoScreenshot !== null;
 
     setStage("processing");
     setCryptoSubmitting(true);
@@ -651,6 +714,7 @@ export function DepositModal({
         walletId: selectedCryptoWallet.id,
         amountUsd: amountValue,
         txHash,
+        screenshotAttached,
       });
 
       if (!result.ok) {
@@ -672,11 +736,13 @@ export function DepositModal({
         asset: selectedCryptoWallet.asset,
         network: selectedCryptoWallet.network,
         txHash,
+        screenshotAttached,
       });
+      clearCryptoScreenshot();
       setStage("crypto-submitted");
-      toast.success("Crypto deposit submitted", {
+      toast.success("Payment reported", {
         description:
-          "We will verify the transaction and credit your USD balance after approval.",
+          "Your deposit is awaiting admin confirmation and will be credited after approval.",
       });
     } catch {
       setStage("form");
@@ -912,18 +978,32 @@ export function DepositModal({
           >
             <div className="flex items-center gap-2 font-bold text-gain">
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              Crypto deposit submitted!
+              Payment reported — awaiting confirmation
             </div>
             <p className="text-muted-foreground">
-              We will verify the transaction hash on-chain and credit your USD
-              balance after admin approval.
+              Your crypto deposit is awaiting admin confirmation. Your USD
+              balance updates once an admin approves it.
             </p>
             {cryptoSentSummary ? (
               <p className="break-all font-mono text-[12px] text-muted-foreground">
                 {formatMoney(cryptoSentSummary.amount)} ·{" "}
-                {cryptoSentSummary.asset} · {cryptoSentSummary.network} · tx{" "}
-                {cryptoSentSummary.txHash.slice(0, 14)}…
-                {cryptoSentSummary.txHash.slice(-8)}
+                {cryptoSentSummary.asset} · {cryptoSentSummary.network}
+                {cryptoSentSummary.txHash ? (
+                  <>
+                    {" "}
+                    · tx {cryptoSentSummary.txHash.slice(0, 14)}…
+                    {cryptoSentSummary.txHash.slice(-8)}
+                  </>
+                ) : (
+                  " · no tx hash"
+                )}
+              </p>
+            ) : null}
+            {cryptoSentSummary?.screenshotAttached ? (
+              <p className="text-[11px] text-muted-foreground">
+                Screenshot added for faster confirmation. It stayed on your
+                device and was not uploaded — keep it handy if the admin asks
+                for it.
               </p>
             ) : null}
             <p className="text-[11px] text-muted-foreground">
@@ -1123,7 +1203,7 @@ export function DepositModal({
               {liveCrypto && validAmount ? (
                 <p className="text-[11px] text-muted-foreground">
                   Requested credit {formatMoney(amountValue)}. Your balance
-                  updates after an admin verifies the transaction.
+                  updates after an admin confirms your payment.
                 </p>
               ) : null}
             </div>
@@ -1256,13 +1336,18 @@ export function DepositModal({
               ) : null}
 
               <div className="space-y-2">
-                <Label htmlFor="crypto-tx-hash">Transaction hash</Label>
+                <Label htmlFor="crypto-tx-hash">
+                  Transaction hash{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                </Label>
                 <Input
                   id="crypto-tx-hash"
                   type="text"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="Paste the 64-character transaction hash"
+                  placeholder="Paste transaction hash if you have it"
                   value={transactionHash}
                   onChange={(event) => {
                     setTransactionHash(event.target.value);
@@ -1289,9 +1374,77 @@ export function DepositModal({
                   id="crypto-tx-hash-hint"
                   className="text-[11px] text-muted-foreground"
                 >
-                  Paste the TxID from your wallet or block explorer. Optional 0x
-                  prefix; 64 characters total.
+                  Already paid? Leave this blank and tap &ldquo;I have
+                  paid&rdquo;. If you have a TxID from your wallet or block
+                  explorer, paste it here (64 characters; 0x prefix allowed).
                 </p>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/[0.04] p-3">
+                <Label htmlFor="crypto-screenshot" className="text-[12px]">
+                  Payment screenshot{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                </Label>
+                <p
+                  id="crypto-screenshot-hint"
+                  className="text-[11px] text-muted-foreground"
+                >
+                  Add a screenshot for faster confirmation. It stays on your
+                  device for your reference and is not uploaded or stored — the
+                  admin only sees that you added one and may ask you to send it.
+                </p>
+                <input
+                  ref={cryptoScreenshotInputRef}
+                  id="crypto-screenshot"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleCryptoScreenshotChange}
+                  disabled={busy}
+                  aria-invalid={Boolean(screenshotError)}
+                  aria-describedby={
+                    screenshotError
+                      ? "crypto-screenshot-error"
+                      : "crypto-screenshot-hint"
+                  }
+                  className="block w-full cursor-pointer rounded-lg border border-line bg-panel-soft px-2.5 py-2 text-[11px] text-muted-foreground file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-primary file:px-2.5 file:py-1.5 file:text-[11px] file:font-bold file:text-primary-foreground hover:border-line/80 disabled:cursor-not-allowed disabled:opacity-50"
+                />
+                {screenshotError ? (
+                  <p
+                    id="crypto-screenshot-error"
+                    className="text-xs text-loss"
+                    role="alert"
+                  >
+                    {screenshotError}
+                  </p>
+                ) : null}
+                {cryptoScreenshot ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p
+                        className="truncate text-[11px] text-muted-foreground"
+                        title={cryptoScreenshot.name}
+                      >
+                        {cryptoScreenshot.name} · preview only
+                      </p>
+                      <button
+                        type="button"
+                        onClick={clearCryptoScreenshot}
+                        disabled={busy}
+                        className="shrink-0 text-[11px] font-bold text-loss underline-offset-2 hover:underline disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={cryptoScreenshot.url}
+                      alt="Payment screenshot preview"
+                      className="max-h-44 w-full rounded-md border border-line bg-black/30 object-contain"
+                    />
+                  </div>
+                ) : null}
               </div>
 
               <div className="space-y-1 rounded-lg border border-line bg-panel-soft p-3 text-[11px] leading-relaxed text-muted-foreground">
@@ -1302,10 +1455,13 @@ export function DepositModal({
                     : "crypto"}{" "}
                   to the address above.
                 </p>
-                <p>2. Enter the USD value you sent and its transaction hash.</p>
                 <p>
-                  3. Your balance updates after an admin verifies the
-                  transaction on-chain.
+                  2. Enter the USD value you sent. Transaction hash and
+                  screenshot are optional.
+                </p>
+                <p>
+                  3. Tap &ldquo;I have paid&rdquo;. Your deposit stays pending
+                  and your balance updates after an admin confirms it.
                 </p>
               </div>
             </div>
@@ -1440,7 +1596,7 @@ export function DepositModal({
               ) : manualDeposit ? (
                 "Submit confirmation"
               ) : liveCrypto ? (
-                "Submit deposit"
+                "I have paid"
               ) : tab === "deposit" ? (
                 `Deposit ${displayAmount}`
               ) : liveWithdraw ? (

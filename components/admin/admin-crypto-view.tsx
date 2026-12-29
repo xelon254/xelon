@@ -83,7 +83,8 @@ export type AdminCryptoDepositRow = {
   explorerTxBaseUrl: string | null;
   amountUsd: number;
   creditUsd: number;
-  txHash: string;
+  txHash: string | null;
+  screenshotAttached: boolean;
   status: "pending" | "approved" | "rejected";
   rejectionReason: string | null;
   createdAt: string;
@@ -97,8 +98,13 @@ function shortAddress(address: string): string {
   return `${address.slice(0, 10)}…${address.slice(-8)}`;
 }
 
-function txHref(explorerTxBaseUrl: string | null, txHash: string): string | null {
-  return explorerTxBaseUrl ? `${explorerTxBaseUrl}${txHash}` : null;
+function txHref(
+  explorerTxBaseUrl: string | null,
+  txHash: string | null,
+): string | null {
+  return explorerTxBaseUrl && txHash
+    ? `${explorerTxBaseUrl}${txHash}`
+    : null;
 }
 
 async function fileToQrDataUrl(file: File): Promise<string> {
@@ -156,8 +162,15 @@ function TxLink({
   txHash,
 }: {
   explorerTxBaseUrl: string | null;
-  txHash: string;
+  txHash: string | null;
 }) {
+  if (!txHash) {
+    return (
+      <span className="font-mono text-[11px] text-muted-foreground">
+        No tx hash
+      </span>
+    );
+  }
   const href = txHref(explorerTxBaseUrl, txHash);
   const label =
     txHash.length > 20
@@ -588,8 +601,9 @@ export function AdminCryptoView({
           <div>
             <h2 className="text-sm font-bold">Pending crypto deposits</h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Verify the transaction on-chain, adjust the USD credit if needed,
-              then approve.
+              Verify the wallet or transaction, adjust the USD credit if needed,
+              then approve. Screenshots are not uploaded — ask customers marked
+              &quot;Screenshot added&quot; to send theirs for faster confirmation.
             </p>
           </div>
           <Badge variant={pending.length ? "warning" : "outline"}>
@@ -611,6 +625,7 @@ export function AdminCryptoView({
                   <TableHead>Asset</TableHead>
                   <TableHead className="text-right">Requested</TableHead>
                   <TableHead>Transaction</TableHead>
+                  <TableHead>Proof</TableHead>
                   <TableHead className="text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
@@ -645,6 +660,25 @@ export function AdminCryptoView({
                             {shortAddress(row.walletAddress)}
                           </p>
                         </div>
+                      </TableCell>
+                      <TableCell>
+                        {row.screenshotAttached ? (
+                          <div className="space-y-1">
+                            <Badge
+                              variant="warning"
+                              title="The screenshot stays on the customer's device and was not uploaded. Ask them to send it for faster confirmation."
+                            >
+                              Screenshot added
+                            </Badge>
+                            <p className="max-w-[180px] text-[10px] leading-snug text-muted-foreground">
+                              Ask customer to send it for faster confirmation.
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">
+                            No screenshot
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1.5">
@@ -1218,6 +1252,17 @@ export function AdminCryptoView({
                     title={approveTarget.walletAddress}
                   >
                     {shortAddress(approveTarget.walletAddress)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Screenshot</span>
+                  <span
+                    className="text-right text-[11px] text-muted-foreground"
+                    title="Screenshots stay on the customer's device and are not uploaded or stored."
+                  >
+                    {approveTarget.screenshotAttached
+                      ? "Added — ask customer to send"
+                      : "Not added"}
                   </span>
                 </div>
               </div>

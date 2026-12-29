@@ -5,9 +5,10 @@
 -- public.balance_logs). Safe to re-run: every statement is idempotent.
 --
 -- Admins configure wallet addresses, optional QR images, and custom
--- coin/network entries under /admin/crypto. Users submit a USD amount and
--- transaction hash; an admin verifies the tx on-chain and approves the exact
--- USD credit atomically.
+-- coin/network entries under /admin/crypto. Users enter a USD amount and tap
+-- "I have paid"; the transaction hash is optional and any screenshot stays on
+-- the user's device (only a boolean flag is stored). An admin confirms the
+-- payment and approves the exact USD credit atomically.
 
 -- ---------------------------------------------------------------------------
 -- 1. Admin-managed static wallets (built-in and custom coin/network entries)
@@ -157,7 +158,10 @@ create table if not exists public.crypto_deposits (
   -- USD credited when approved; starts equal to amount_usd and can be adjusted
   -- by the admin after checking the on-chain transaction.
   credit_amount numeric(14, 2) not null check (credit_amount > 0),
-  tx_hash text not null check (tx_hash ~ '^[0-9a-f]{64}$'),
+  -- Optional transaction hash; customers can submit without one.
+  tx_hash text check (tx_hash is null or tx_hash ~ '^[0-9a-f]{64}$'),
+  -- Client-only screenshot flag: image is never uploaded or stored.
+  screenshot_attached boolean not null default false,
   status text not null default 'pending'
     check (status in ('pending', 'approved', 'rejected')),
   rejection_reason text,
@@ -176,8 +180,21 @@ alter table public.crypto_deposits
     explorer_tx_base_url is null or char_length(explorer_tx_base_url) <= 300
   );
 
-create unique index if not exists crypto_deposits_tx_hash_key
-  on public.crypto_deposits (tx_hash);
+alter table public.crypto_deposits
+  add column if not exists screenshot_attached boolean not null default false;
+
+alter table public.crypto_deposits
+  alter column tx_hash drop not null;
+alter table public.crypto_deposits
+  drop constraint if exists crypto_deposits_tx_hash_check;
+alter table public.crypto_deposits
+  add constraint crypto_deposits_tx_hash_check
+  check (tx_hash is null or tx_hash ~ '^[0-9a-f]{64}$');
+
+drop index if exists public.crypto_deposits_tx_hash_key;
+create unique index crypto_deposits_tx_hash_key
+  on public.crypto_deposits (tx_hash)
+  where tx_hash is not null;
 
 create index if not exists crypto_deposits_user_id_created_at_idx
   on public.crypto_deposits (user_id, created_at desc);
@@ -301,7 +318,7 @@ begin
     (user_id, admin_id, amount, previous_balance, new_balance, reason)
   values
     (v_deposit.user_id, v_admin, v_credit, v_previous, v_new,
-     'Crypto deposit ' || v_deposit.asset || ' ' || left(v_deposit.tx_hash, 16));
+     'Crypto deposit ' || v_deposit.asset || ' ' || coalesce(left(v_deposit.tx_hash, 16), 'no tx ref'));
 
   update public.crypto_deposits
      set status = 'approved',

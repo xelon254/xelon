@@ -458,7 +458,8 @@ export async function saveCryptoWallet(input: {
 export async function submitCryptoDeposit(input: {
   walletId: string;
   amountUsd: number;
-  txHash: string;
+  txHash?: string | null;
+  screenshotAttached?: boolean;
 }): Promise<CryptoDepositActionResult> {
   if (!isUuid(input.walletId)) {
     return { ok: false, error: "Choose a crypto wallet." };
@@ -476,13 +477,18 @@ export async function submitCryptoDeposit(input: {
     };
   }
 
-  const txHash = normalizeCryptoTransactionHash(input.txHash);
-  if (!txHash) {
-    return {
-      ok: false,
-      error:
-        "Enter the 64-character transaction hash from your wallet or block explorer.",
-    };
+  const rawTxHash =
+    typeof input.txHash === "string" ? input.txHash.trim() : "";
+  let txHash: string | null = null;
+  if (rawTxHash) {
+    txHash = normalizeCryptoTransactionHash(rawTxHash);
+    if (!txHash) {
+      return {
+        ok: false,
+        error:
+          "Transaction hash looks invalid. Check it or leave the field blank.",
+      };
+    }
   }
 
   const supabase = await createClient();
@@ -542,6 +548,7 @@ export async function submitCryptoDeposit(input: {
     amount_usd: amount,
     credit_amount: amount,
     tx_hash: txHash,
+    screenshot_attached: input.screenshotAttached === true,
   });
 
   if (error) {
