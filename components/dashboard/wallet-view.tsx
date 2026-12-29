@@ -45,6 +45,18 @@ const requestDate = new Intl.DateTimeFormat("en-US", {
   timeStyle: "short",
 });
 
+function regionLabel(request: FundRequest) {
+  const asset = request.asset ?? "Crypto";
+  return request.network ? `${asset} · ${request.network}` : asset;
+}
+
+function shortTx(hash: string | null) {
+  if (!hash) {
+    return "";
+  }
+  return `${hash.slice(0, 8)}…${hash.slice(-6)}`;
+}
+
 function statusBadge(request: FundRequest) {
   if (request.status === "pending") {
     return (
@@ -311,16 +323,25 @@ export function WalletView() {
           <ul className="divide-y divide-line/60">
             {activeRequests.map((request) => {
               const isDeposit = request.kind === "deposit";
+              const isCrypto = isDeposit && request.source === "crypto";
               const resending = resendingId === request.id;
+              const tx = shortTx(request.reference);
               return (
                 <li key={`${request.kind}-${request.id}`} className="px-5 py-3.5">
                   <div className="flex items-center gap-3">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-panel-soft">
                       {isDeposit ? (
-                        <ArrowDownToLine
-                          className="h-4 w-4 text-brand"
-                          aria-hidden="true"
-                        />
+                        isCrypto ? (
+                          <Coins
+                            className="h-4 w-4 text-brand"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ArrowDownToLine
+                            className="h-4 w-4 text-brand"
+                            aria-hidden="true"
+                          />
+                        )
                       ) : (
                         <ArrowUpFromLine
                           className="h-4 w-4 text-brand"
@@ -330,17 +351,20 @@ export function WalletView() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] font-bold">
-                        {isDeposit
-                          ? `Till deposit${request.reference ? ` · ${request.reference}` : ""}`
-                          : `Withdrawal to ${request.phone ?? "M-Pesa"}`}
+                        {isCrypto
+                          ? `Crypto deposit · ${regionLabel(request)}`
+                          : isDeposit
+                            ? `Till deposit${request.reference ? ` · ${request.reference}` : ""}`
+                            : `Withdrawal to ${request.phone ?? "M-Pesa"}`}
                       </p>
                       <p className="text-[10px] text-muted-foreground">
                         {requestDate.format(request.createdAt)}
+                        {isCrypto && tx ? ` · tx ${tx}` : ""}
                       </p>
                     </div>
                     <div className="text-right">
                       <p className="font-mono text-[13px] font-bold tabular-nums">
-                        {isDeposit
+                        {isDeposit && !isCrypto
                           ? formatKes(request.amount)
                           : formatMoney(request.amount)}
                       </p>
@@ -353,9 +377,11 @@ export function WalletView() {
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-loss/25 bg-loss/[0.05] px-3 py-2">
                       <p className="text-[11px] text-muted-foreground">
                         {request.reason ??
-                          "This request was not approved. Resend it if you already paid."}
+                          (isCrypto
+                            ? "This crypto deposit was not approved. Contact support if you need help."
+                            : "This request was not approved. Resend it if you already paid.")}
                       </p>
-                      {isDeposit ? (
+                      {isDeposit && !isCrypto ? (
                         <Button
                           type="button"
                           size="sm"
@@ -378,9 +404,11 @@ export function WalletView() {
                     </div>
                   ) : (
                     <p className="mt-2 text-[11px] text-muted-foreground">
-                      {isDeposit
-                        ? "Your balance updates once an admin approves this deposit."
-                        : "Funds are sent after an admin confirms this request."}
+                      {isCrypto
+                        ? "Your balance updates after an admin verifies the transaction on-chain."
+                        : isDeposit
+                          ? "Your balance updates once an admin approves this deposit."
+                          : "Funds are sent after an admin confirms this request."}
                     </p>
                   )}
                 </li>

@@ -78,11 +78,11 @@ Deploying? Add the deployed callback URL (`https://your-domain/auth/callback`) t
 | Watchlist, notifications | **Stateful** — favorites and notification read state persist per browser |
 | Quick Trade | **Real execution** — live orders call `open_live_position`; margin is checked server-side, the fill price comes from the latest stored quote, and live order placement requires approved KYC. Practice orders fill locally. |
 | Close position | **Real** — live closes call `close_live_position`, which settles P&L and credits the balance in one transaction. |
-| Deposit / Withdraw | **Live**: manual till deposits approved by an admin, plus M-Pesa STK Push through PayHero when the `PAYHERO_*` variables are configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
+| Deposit / Withdraw | **Live**: manual till deposits and static-wallet crypto deposits approved by an admin, plus M-Pesa STK Push through PayHero when the `PAYHERO_*` variables are configured; withdrawals require an approved KYC check and are paid out after admin approval. **Practice**: simulated. |
 | Google / Apple sign-in | **UI only** — buttons show a "coming soon" toast; OAuth flows are out of scope |
 | Markets, Wallet, History, Settings pages | **Implemented** — live quotes, funding, closed-trade log, profile/theme/notification preferences |
 | Contact form | **Real validation** — server action; delivers to `support.xelonmarkets@xelonmarkets.tech` through Resend when `RESEND_API_KEY` is set |
-| Admin | **Implemented** — manual deposit/withdrawal approvals, KYC review (`/admin/kyc`), user management, audited balance adjustments at `/admin`. |
+| Admin | **Implemented** — manual deposit/withdrawal approvals, crypto wallets and crypto deposit approvals (`/admin/crypto`), KYC review (`/admin/kyc`), user management, audited balance adjustments at `/admin`. |
 
 ### Mock data files
 
@@ -354,6 +354,26 @@ The live deposit modal has two modes: **Instant STK Push** (PayHero, active when
 
 Run [`supabase/manual-deposits.sql`](supabase/manual-deposits.sql) once in the Supabase SQL editor (after `schema.sql`). It adds `profiles.is_admin`, `profiles.email`, the `manual_deposits` and `balance_logs` tables, RLS policies, and the two RPCs.
 
+### Crypto deposits (static self-managed wallets)
+
+The live deposit modal offers a **Crypto** tab when at least one admin-configured wallet is enabled. Addresses and QR codes are managed directly in the admin console — no external payment provider is used:
+
+1. An admin opens `/admin/crypto`, edits one of the four starting wallets (**USDT TRC-20**, **USDT BEP-20**, **USDC ERC-20**, **BTC**), pastes the address, optionally uploads a QR image (resized in-browser to fit), and enables it.
+2. The client deposit modal loads enabled wallets fresh when it opens and when the window regains focus, so saved changes appear immediately without a rebuild or restart. If no QR image is uploaded, a QR code is generated from the address in the browser (`qrcode`).
+3. The customer sends crypto to the shown address, then submits the **USD value sent** (minimum $5, maximum $10,000) and the 64-character transaction hash (bare hash or pasted explorer URL; `0x` optional). The hash is normalized to lowercase hex and can only be submitted once.
+4. An admin verifies the transaction on-chain from `/admin/crypto`, can adjust the **USD credit amount**, then approves or rejects with a preset reason. Approving calls `approve_crypto_deposit`, which locks the deposit and profile, credits `profiles.balance`, writes a `balance_logs` row, and marks the deposit approved in one transaction. Rejecting calls `reject_crypto_deposit`.
+5. Pending and rejected crypto deposits appear in the wallet's funding requests and notifications; rejected crypto deposits cannot be resent from the wallet (contact support). Approved crypto deposits appear in transaction history.
+
+Run [`supabase/static-crypto-wallets.sql`](supabase/static-crypto-wallets.sql) once after `supabase/manual-deposits.sql` (it needs `is_admin()` and `balance_logs`). On the VPS:
+
+```bash
+docker exec -i supabase-db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/static-crypto-wallets.sql
+```
+
+It creates `crypto_wallets` (admin-managed addresses/QR images, enabled flag), `crypto_deposits` (snapshot of asset/network/address, USD requested/credit amounts, unique normalized `tx_hash`, pending/approved/rejected status), RLS policies, and the `approve_crypto_deposit` / `reject_crypto_deposit` RPCs. RLS only allows users to submit their own pending deposit for an enabled wallet with matching stored metadata and bounds; users cannot update or delete deposits, and only admins can read all deposits or change a decision.
+
+NOWPayments is **disabled** (`NOWPAYMENTS_ENABLED=false`) and the deposit modal no longer calls it. Its legacy code and `supabase/nowpayments.sql` remain in the repository for reference only.
+
 Grant yourself admin access after signing up:
 
 ```sql
@@ -399,9 +419,11 @@ Put real values in `.env.local` (gitignored). In production, add the same variab
 
 Run the `deposit_intents` table and `finalize_deposit` function from `supabase/schema.sql` before the first live deposit, and run `supabase/payments.sql` plus `supabase/payhero.sql` for the payments tables and PayHero columns. The files are idempotent; re-run them after pulling schema changes.
 
-## Crypto deposits (NOWPayments)
+## Legacy: NOWPayments integration (disabled)
 
-Live mode supports direct crypto deposits through NOWPayments' **server-to-server payment API** (`POST /v1/payment`). This integration does **not** use the hosted invoice endpoint, does not store private keys or wallet secrets, and never exposes API keys or IPN secrets to the browser. Until the feature is enabled with valid credentials, the Crypto option stays visible in the deposit modal but disabled with **Coming soon**. Practice mode is untouched.
+> **Status:** Disabled (`NOWPAYMENTS_ENABLED=false`) and superseded by the admin-managed static wallet flow above. The deposit modal does not call these endpoints. Keep this reference only if NOWPayments verification is completed later; never set `NOWPAYMENTS_ENABLED=true` without the full sandbox-to-production checklist below.
+
+Live mode previously supported direct crypto deposits through NOWPayments' **server-to-server payment API** (`POST /v1/payment`). This integration does **not** use the hosted invoice endpoint, does not store private keys or wallet secrets, and never exposes API keys or IPN secrets to the browser. Until the feature is enabled with valid credentials, the Crypto option stays visible in the deposit modal but disabled with **Coming soon**. Practice mode is untouched.
 
 ### Flow
 
@@ -697,6 +719,7 @@ supabase/
   payments.sql
   payhero.sql
   nowpayments.sql
+  static-crypto-wallets.sql
 proxy.ts
 ```
 

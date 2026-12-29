@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowUpFromLine,
   BadgeCheck,
+  Coins,
   LayoutDashboard,
   Receipt,
   ShieldCheck,
@@ -26,6 +27,7 @@ type AdminNavItem = {
 const items: AdminNavItem[] = [
   { label: "Overview", icon: LayoutDashboard, href: "/admin", exact: true },
   { label: "Deposits", icon: Receipt, href: "/admin/deposits" },
+  { label: "Crypto", icon: Coins, href: "/admin/crypto" },
   { label: "Withdrawals", icon: ArrowUpFromLine, href: "/admin/withdrawals" },
   { label: "KYC", icon: BadgeCheck, href: "/admin/kyc" },
   { label: "Users", icon: Users, href: "/admin/users" },

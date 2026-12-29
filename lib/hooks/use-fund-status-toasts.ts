@@ -50,6 +50,22 @@ function notify(request: FundRequest): void {
   const reason = request.reason?.trim();
 
   if (request.kind === "deposit") {
+    if (request.source === "crypto") {
+      const asset = request.asset ?? "Crypto";
+      if (request.status === "approved") {
+        toast.success("Crypto deposit approved", {
+          description: `${formatMoney(request.amountUsd)} credited · ${asset}.`,
+        });
+      } else if (request.status === "rejected") {
+        toast.error("Crypto deposit rejected", {
+          description:
+            reason ??
+            "The transaction was not credited. Contact support if you need help.",
+        });
+      }
+      return;
+    }
+
     if (request.status === "approved") {
       toast.success("Deposit approved", {
         description: `${formatMoney(request.amountUsd)} credited · ${formatKes(request.amount)}.`,

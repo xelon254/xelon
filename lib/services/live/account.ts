@@ -1,7 +1,6 @@
 import { initiateDeposit } from "@/app/actions/mpesa";
 import { requestWithdrawal } from "@/app/actions/withdrawals";
 import { isKycStatus, type KycStatus } from "@/lib/kyc/shared";
-import { describeCryptoCurrency } from "@/lib/payments/nowpayments/currencies";
 import { createClient } from "@/lib/supabase/client";
 import type {
   ClosedPosition,
@@ -209,28 +208,38 @@ function readAmount(value: unknown): number | null {
   return null;
 }
 
-function parseCryptoDepositTransaction(value: unknown): Transaction | null {
+function parseCryptoDepositRequest(value: unknown): FundRequest | null {
   if (!isRecord(value)) {
     return null;
   }
   const id = readString(value.id);
-  const priceAmount = readAmount(value.price_amount);
-  const creditedAmount = readAmount(value.credited_amount);
+  const amount = readAmount(value.amount_usd);
+  const creditAmount = readAmount(value.credit_amount);
+  const status = readStatus(value.status);
   const createdAt = readTimestamp(value.created_at);
-  const paidAt = readTimestamp(value.paid_at);
-  if (!id || priceAmount === null || createdAt === null) {
+  if (
+    !id ||
+    amount === null ||
+    creditAmount === null ||
+    !status ||
+    createdAt === null
+  ) {
     return null;
   }
-  const payCurrency = readString(value.pay_currency);
-  const label = payCurrency
-    ? describeCryptoCurrency(payCurrency).label
-    : "crypto";
   return {
     id: `crypto-${id}`,
-    type: "deposit",
-    amount: creditedAmount ?? priceAmount,
-    method: `Crypto · ${label}`,
-    createdAt: paidAt ?? createdAt,
+    kind: "deposit",
+    status,
+    amount,
+    amountUsd: creditAmount,
+    reference: readString(value.tx_hash),
+    phone: null,
+    reason: readString(value.rejection_reason),
+    createdAt,
+    processedAt: readTimestamp(value.processed_at),
+    source: "crypto",
+    asset: readString(value.asset),
+    network: readString(value.network),
   };
 }
 
@@ -267,6 +276,7 @@ function parseDepositRequest(value: unknown): FundRequest | null {
     reason: readString(value.rejection_reason),
     createdAt,
     processedAt: readTimestamp(value.processed_at),
+    source: "mpesa",
   };
 }
 
@@ -293,6 +303,7 @@ function parseWithdrawalRequest(value: unknown): FundRequest | null {
     reason: readString(value.rejection_reason),
     createdAt,
     processedAt: readTimestamp(value.processed_at),
+    source: "mpesa",
   };
 }
 
@@ -542,13 +553,12 @@ class LiveAccountService implements AccountService {
             .order("created_at", { ascending: false })
             .limit(30),
           supabase
-            .from("orders")
+            .from("crypto_deposits")
             .select(
-              "id, price_amount, credited_amount, pay_currency, paid_at, created_at",
+              "id, asset, network, amount_usd, credit_amount, tx_hash, status, rejection_reason, created_at, processed_at",
             )
             .eq("user_id", user.id)
-            .eq("status", "paid")
-            .order("paid_at", { ascending: false })
+            .order("created_at", { ascending: false })
             .limit(30),
         ];
       // Settle each query independently: one failing request must not wipe
@@ -611,9 +621,16 @@ class LiveAccountService implements AccountService {
       const cryptoDeposits =
         !cryptoDepositResult.error && Array.isArray(cryptoDepositRows)
           ? cryptoDepositRows
-              .map((row) => parseCryptoDepositTransaction(row))
-              .filter((row): row is Transaction => row !== null)
+              .map((row) => parseCryptoDepositRequest(row))
+              .filter((row): row is FundRequest => row !== null)
           : [];
+      const cryptoQueryFailed = Boolean(cryptoDepositResult.error);
+      const previousCryptoRequests = this.state.requests.filter(
+        (row) => row.source === "crypto",
+      );
+      const previousCryptoTx = this.state.transactions.filter((row) =>
+        row.id.startsWith("crypto-"),
+      );
 
       const transactions = [
         ...(Array.isArray(depositRows)
@@ -621,7 +638,19 @@ class LiveAccountService implements AccountService {
               .map((row) => parseDepositTransaction(row))
               .filter((row): row is Transaction => row !== null)
           : []),
-        ...cryptoDeposits,
+        ...(cryptoQueryFailed
+          ? previousCryptoTx
+          : cryptoDeposits
+              .filter((row) => row.status === "approved")
+              .map((row) => ({
+                id: row.id,
+                type: "deposit" as const,
+                amount: row.amountUsd,
+                method: `Crypto · ${row.asset ?? "Crypto"}${
+                  row.network ? ` (${row.network})` : ""
+                }`,
+                createdAt: row.processedAt ?? row.createdAt,
+              }))),
         ...manualDeposits
           .filter((row) => row.status === "approved")
           .map((row) => ({
@@ -643,9 +672,11 @@ class LiveAccountService implements AccountService {
           })),
       ].sort((a, b) => b.createdAt - a.createdAt);
 
-      const requests = [...manualDeposits, ...withdrawals].sort(
-        (a, b) => b.createdAt - a.createdAt,
-      );
+      const requests = [
+        ...manualDeposits,
+        ...withdrawals,
+        ...(cryptoQueryFailed ? previousCryptoRequests : cryptoDeposits),
+      ].sort((a, b) => b.createdAt - a.createdAt);
 
       this.setState({
         ready: true,

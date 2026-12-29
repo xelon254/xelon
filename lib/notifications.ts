@@ -71,6 +71,47 @@ function describeRequest(request: FundRequest): NotificationItem {
   const shortReason = request.reason?.trim();
 
   if (request.kind === "deposit") {
+    if (request.source === "crypto") {
+      const asset = request.asset ?? "Crypto";
+      const network = request.network ? ` (${request.network})` : "";
+      const tx = request.reference
+        ? ` · tx ${request.reference.slice(0, 8)}…${request.reference.slice(-6)}`
+        : "";
+      if (request.status === "pending") {
+        return {
+          id: `crypto-deposit-pending-${request.id}`,
+          title: "Crypto deposit submitted",
+          body: `${formatMoney(request.amount)} ${asset}${network}${tx} is awaiting admin approval.`,
+          icon: "deposit",
+          tone: "info",
+          createdAt: request.createdAt,
+          timeLabel: null,
+        };
+      }
+      if (request.status === "approved") {
+        return {
+          id: `crypto-deposit-approved-${request.id}`,
+          title: "Crypto deposit approved",
+          body: `${formatMoney(request.amountUsd)} credited from ${asset}${network}${tx}.`,
+          icon: "deposit",
+          tone: "success",
+          createdAt: request.processedAt ?? request.createdAt,
+          timeLabel: null,
+        };
+      }
+      return {
+        id: `crypto-deposit-rejected-${request.id}`,
+        title: "Crypto deposit rejected",
+        body: `${formatMoney(request.amount)} ${asset}${network}${tx} was not credited. ${
+          request.reason?.trim() ?? "Contact support if you need help."
+        }`,
+        icon: "alert",
+        tone: "error",
+        createdAt: request.processedAt ?? request.createdAt,
+        timeLabel: null,
+      };
+    }
+
     const code = request.reference ? ` · ${request.reference}` : "";
     if (request.status === "pending") {
       return {

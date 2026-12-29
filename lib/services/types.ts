@@ -143,7 +143,8 @@ export type FundRequestStatus = "pending" | "approved" | "rejected";
 
 /**
  * A deposit or withdrawal awaiting (or having received) an admin decision.
- * Deposits carry a KES `amount`; withdrawals carry a USD `amount`.
+ * Till deposits carry a KES `amount`; crypto deposits and withdrawals carry a
+ * USD `amount`.
  */
 export type FundRequest = {
   id: string;
@@ -152,12 +153,16 @@ export type FundRequest = {
   amount: number;
   /** USD credited (deposit) or debited (withdraw) when approved. */
   amountUsd: number;
-  /** M-Pesa receipt code for deposits, phone number for withdrawals. */
+  /** M-Pesa receipt code, transaction hash (crypto), or phone number. */
   reference: string | null;
   phone: string | null;
   reason: string | null;
   createdAt: number;
   processedAt: number | null;
+  /** Funding channel; omitted on legacy rows (treated as M-Pesa). */
+  source?: "mpesa" | "crypto";
+  asset?: string | null;
+  network?: string | null;
 };
 
 export type DepositFailureReason =
