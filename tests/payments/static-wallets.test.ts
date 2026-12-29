@@ -24,11 +24,11 @@ describe("static crypto wallet catalog", () => {
     ]);
   });
 
-  it("uses USDC on Polygon (PoS) instead of ERC-20 / BEP-20", () => {
+  it("uses USDC on POLYGON POS instead of ERC-20 / BEP-20", () => {
     expect(getStaticCryptoWalletMeta("usdc_polygon")).toEqual({
       code: "usdc_polygon",
       asset: "USDC",
-      network: "Polygon (PoS)",
+      network: "POLYGON POS",
       explorerTxBaseUrl: "https://polygonscan.com/tx/",
     });
     expect(getStaticCryptoWalletMeta("usdc_erc20")).toBeNull();
@@ -71,7 +71,7 @@ describe("normalizeCryptoAsset", () => {
 
 describe("normalizeCryptoNetwork", () => {
   it("trims and collapses spaces while preserving casing", () => {
-    expect(normalizeCryptoNetwork("  Polygon   (PoS) ")).toBe("Polygon (PoS)");
+    expect(normalizeCryptoNetwork("  Arbitrum   One ")).toBe("Arbitrum One");
     expect(normalizeCryptoNetwork("Arbitrum One")).toBe("Arbitrum One");
     expect(normalizeCryptoNetwork("A".repeat(64))).toBe("A".repeat(64));
   });

@@ -204,7 +204,7 @@ export async function addCryptoWallet(input: {
   if (!network) {
     return {
       ok: false,
-      error: "Enter a network name like Polygon (PoS) or Solana (2–64 characters).",
+      error: "Enter a network name like POLYGON POS or Solana (2–64 characters).",
     };
   }
 

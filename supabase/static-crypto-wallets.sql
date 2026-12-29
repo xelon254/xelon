@@ -61,7 +61,7 @@ delete from public.crypto_wallets
 update public.crypto_wallets
    set code = 'usdc_polygon',
        asset = 'USDC',
-       network = 'Polygon (PoS)',
+       network = 'POLYGON POS',
        explorer_tx_base_url = 'https://polygonscan.com/tx/',
        updated_at = now()
  where code = 'usdc_erc20'
@@ -73,13 +73,15 @@ delete from public.crypto_wallets
  where code = 'usdc_erc20';
 
 update public.crypto_wallets
-   set explorer_tx_base_url = 'https://tronscan.org/#/transaction/'
- where code = 'usdt_trc20'
-   and (explorer_tx_base_url is null or btrim(explorer_tx_base_url) = '');
+   set asset = 'USDC',
+       network = 'POLYGON POS',
+       explorer_tx_base_url = 'https://polygonscan.com/tx/',
+       updated_at = now()
+ where code = 'usdc_polygon';
 
 update public.crypto_wallets
-   set explorer_tx_base_url = 'https://polygonscan.com/tx/'
- where code = 'usdc_polygon'
+   set explorer_tx_base_url = 'https://tronscan.org/#/transaction/'
+ where code = 'usdt_trc20'
    and (explorer_tx_base_url is null or btrim(explorer_tx_base_url) = '');
 
 update public.crypto_wallets

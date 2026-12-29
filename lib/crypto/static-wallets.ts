@@ -21,7 +21,7 @@ export const STATIC_CRYPTO_WALLETS: readonly StaticCryptoWalletMeta[] = [
   {
     code: "usdc_polygon",
     asset: "USDC",
-    network: "Polygon (PoS)",
+    network: "POLYGON POS",
     explorerTxBaseUrl: "https://polygonscan.com/tx/",
   },
   {
