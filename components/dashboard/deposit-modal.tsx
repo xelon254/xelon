@@ -42,15 +42,11 @@ import {
   usdFromKes,
 } from "@/lib/currency";
 import { normalizeKenyanPhone } from "@/lib/payments/phone";
+import { parseMpesaDepositMessage } from "@/lib/payments/mpesa-message";
 import type { CryptoDepositOptions } from "@/lib/payments/nowpayments/currencies";
 import { useAccount } from "@/lib/hooks/use-account";
 import type { DepositStatusResult } from "@/lib/services/types";
-import {
-  cn,
-  formatMoney,
-  isValidMpesaReceipt,
-  normalizeMpesaReceipt,
-} from "@/lib/utils";
+import { cn, formatMoney } from "@/lib/utils";
 
 type DepositTab = "deposit" | "withdraw";
 type Stage =
@@ -97,15 +93,8 @@ const demoMethods: PaymentMethod[] = [
 const liveMethods: PaymentMethod[] = [
   { id: "mpesa", label: "M-Pesa", hint: "STK push", icon: Smartphone },
   {
-    id: "card",
-    label: "Card",
-    hint: "Coming soon",
-    icon: CreditCard,
-    disabled: true,
-  },
-  {
     id: "bank",
-    label: "Bank",
+    label: "Bank / Card",
     hint: "Coming soon",
     icon: Banknote,
     disabled: true,
@@ -146,7 +135,7 @@ export function DepositModal({
   const [cryptoCurrency, setCryptoCurrency] = useState("");
   const [cryptoCheckout, setCryptoCheckout] =
     useState<CryptoCheckoutState | null>(null);
-  const [receipt, setReceipt] = useState("");
+  const [mpesaMessage, setMpesaMessage] = useState("");
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [sentSummary, setSentSummary] = useState<{
@@ -172,7 +161,7 @@ export function DepositModal({
       setLiveFlow("instant");
       setCryptoCheckout(null);
       setCryptoCurrency("");
-      setReceipt("");
+      setMpesaMessage("");
       setReceiptError(null);
       setManualSubmitting(false);
       setSentSummary(null);
@@ -247,14 +236,25 @@ export function DepositModal({
     Number.isFinite(amountValue) &&
     amountValue >= cryptoMin &&
     amountValue <= cryptoMax;
-  const validAmount = liveCrypto
-    ? cryptoAmountValid
-    : Number.isFinite(amountValue) &&
-      (tab === "deposit"
-        ? amountValue >= depositMin &&
-          amountValue <= amountCap &&
-          (!liveDeposit || Number.isInteger(amountValue))
-        : amountValue > 0 && amountValue <= amountCap);
+  const parsedManualMessage =
+    manualDeposit && mpesaMessage.trim().length > 0
+      ? parseMpesaDepositMessage(mpesaMessage)
+      : null;
+  const manualAmountValid =
+    parsedManualMessage?.ok === true &&
+    Number.isInteger(parsedManualMessage.amount) &&
+    parsedManualMessage.amount >= LIVE_MIN_KES &&
+    parsedManualMessage.amount <= MAX_DEPOSIT_KES;
+  const validAmount = manualDeposit
+    ? manualAmountValid
+    : liveCrypto
+      ? cryptoAmountValid
+      : Number.isFinite(amountValue) &&
+        (tab === "deposit"
+          ? amountValue >= depositMin &&
+            amountValue <= amountCap &&
+            (!liveDeposit || Number.isInteger(amountValue))
+          : amountValue > 0 && amountValue <= amountCap);
 
   const methodLabel =
     tab === "deposit" && liveCrypto
@@ -280,7 +280,7 @@ export function DepositModal({
     setLiveFlow("instant");
     setCryptoCheckout(null);
     setCryptoCurrency("");
-    setReceipt("");
+    setMpesaMessage("");
     setReceiptError(null);
     setSentSummary(null);
     const live = nextTab === "deposit" && mode === "live";
@@ -382,15 +382,18 @@ export function DepositModal({
       return;
     }
 
-    const code = normalizeMpesaReceipt(receipt);
-    if (!isValidMpesaReceipt(code)) {
-      setReceiptError("Enter the receipt code from your M-Pesa SMS (e.g. QGH7XXXXX).");
+    const parsed = parseMpesaDepositMessage(mpesaMessage);
+    if (!parsed.ok) {
+      setReceiptError(parsed.error);
       return;
     }
-
-    if (!validAmount) {
-      setError(
-        `Enter a whole amount from ${formatKes(LIVE_MIN_KES)} to ${formatKes(MAX_DEPOSIT_KES)}.`,
+    if (!Number.isInteger(parsed.amount)) {
+      setReceiptError("The M-Pesa amount must be a whole number of shillings.");
+      return;
+    }
+    if (parsed.amount < LIVE_MIN_KES || parsed.amount > MAX_DEPOSIT_KES) {
+      setReceiptError(
+        `The M-Pesa amount must be between ${formatKes(LIVE_MIN_KES)} and ${formatKes(MAX_DEPOSIT_KES)}.`,
       );
       return;
     }
@@ -398,8 +401,8 @@ export function DepositModal({
     setManualSubmitting(true);
     try {
       const result = await submitManualDeposit({
-        amount: amountValue,
-        receipt: code,
+        amount: parsed.amount,
+        receipt: parsed.receipt,
       });
       if (!result.ok) {
         if (result.error.toLowerCase().includes("receipt")) {
@@ -410,7 +413,7 @@ export function DepositModal({
         return;
       }
       await refresh();
-      setSentSummary({ amount: amountValue, receipt: code });
+      setSentSummary({ amount: parsed.amount, receipt: parsed.receipt });
       setStage("sent");
       toast.success("Deposit submitted", {
         description: "We will verify your M-Pesa code and credit your balance.",
@@ -930,82 +933,160 @@ export function DepositModal({
                   Enter the till number and the amount you want to deposit.
                 </li>
                 <li>
-                  Paste the M-Pesa receipt code from the confirmation SMS below.
+                  Paste the full M-Pesa confirmation SMS below. We only use the
+                  amount and receipt code.
                 </li>
               </ol>
             </div>
           ) : null}
-          <div className="space-y-2">
-            <Label htmlFor="fund-amount">
-              Amount ({liveDeposit && !liveCrypto ? "KES" : "USD"})
-            </Label>
-            <Input
-              id="fund-amount"
-              type="number"
-              inputMode="decimal"
-              min={tab === "deposit" ? String(depositMin) : "1"}
-              max={
-                liveCrypto
-                  ? String(cryptoMax)
-                  : liveDeposit
-                    ? "150000"
-                    : "1000000"
-              }
-              step={liveCrypto ? "0.01" : "1"}
-              value={amount}
-              onChange={(event) => {
-                setAmount(event.target.value);
-                setError(null);
-              }}
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? "fund-error" : undefined}
-              disabled={busy}
-              className="font-mono tabular-nums"
-            />
-            {error ? (
-              <p id="fund-error" className="text-xs text-loss" role="alert">
-                {error}
-              </p>
-            ) : null}
-            {tab === "deposit" ? (
-              <p className="text-[11px] text-muted-foreground">
-                {liveCrypto ? (
-                  <>
-                    Minimum crypto deposit ${cryptoMin} · maximum $
-                    {cryptoMax}. We convert USD to the selected crypto at
-                    checkout.
-                  </>
+          {manualDeposit ? (
+            <div className="space-y-2">
+              <Label htmlFor="mpesa-message">M-Pesa confirmation message</Label>
+              <textarea
+                id="mpesa-message"
+                autoComplete="off"
+                spellCheck={false}
+                rows={4}
+                placeholder="Paste the full Safaricom M-Pesa SMS here"
+                value={mpesaMessage}
+                onChange={(event) => {
+                  setMpesaMessage(event.target.value);
+                  setReceiptError(null);
+                  setError(null);
+                }}
+                aria-invalid={Boolean(receiptError || error)}
+                aria-describedby={
+                  receiptError || error ? "mpesa-message-error" : undefined
+                }
+                disabled={busy}
+                className="flex min-h-[104px] w-full resize-y rounded-xl border border-line bg-panel-soft px-3.5 py-2.5 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground/70 hover:border-line/80 focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-loss/70 aria-[invalid=true]:focus-visible:ring-loss/20"
+              />
+              {receiptError || error ? (
+                <p
+                  id="mpesa-message-error"
+                  className="text-xs text-loss"
+                  role="alert"
+                >
+                  {receiptError ?? error}
+                </p>
+              ) : null}
+              {parsedManualMessage ? (
+                parsedManualMessage.ok ? (
+                  <div className="space-y-1.5 rounded-lg border border-line bg-panel-soft p-3 text-[12px]">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">
+                        Detected amount
+                      </span>
+                      <span className="font-mono font-bold tabular-nums">
+                        {formatKes(parsedManualMessage.amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">
+                        Detected receipt code
+                      </span>
+                      <span className="font-mono font-bold uppercase">
+                        {parsedManualMessage.receipt}
+                      </span>
+                    </div>
+                    {manualAmountValid ? (
+                      <p className="pt-1 text-[11px] text-muted-foreground">
+                        Credits ≈{" "}
+                        {formatMoney(usdFromKes(parsedManualMessage.amount))} ·
+                        pending admin approval.
+                      </p>
+                    ) : (
+                      <p className="pt-1 text-[11px] text-loss">
+                        {Number.isInteger(parsedManualMessage.amount)
+                          ? `Amount must be between ${formatKes(LIVE_MIN_KES)} and ${formatKes(MAX_DEPOSIT_KES)}.`
+                          : "M-Pesa amount must be a whole number of shillings."}
+                      </p>
+                    )}
+                  </div>
                 ) : (
-                  <>
-                    Minimum deposit{" "}
-                    {liveDeposit
-                      ? `${formatKes(LIVE_MIN_KES)} (≈ ${formatMoney(MIN_DEPOSIT_USD)})`
-                      : formatMoney(MIN_DEPOSIT_USD)}
-                    .
-                  </>
-                )}
-              </p>
-            ) : (
+                  <p className="text-[11px] text-loss">
+                    {parsedManualMessage.error}
+                  </p>
+                )
+              ) : null}
               <p className="text-[11px] text-muted-foreground">
-                Available to withdraw {formatMoney(balance)}.
-                {liveWithdraw
-                  ? " Requests are paid after admin confirmation."
-                  : ""}
+                Paste the full Safaricom confirmation SMS. We extract only the
+                KES amount and receipt code and ignore the rest.
               </p>
-            )}
-            {liveDeposit && !liveCrypto && validAmount ? (
-              <p className="text-[11px] text-muted-foreground">
-                Credits ≈ {formatMoney(usdFromKes(amountValue))} to your USD
-                balance.
-              </p>
-            ) : null}
-            {liveCrypto && validAmount ? (
-              <p className="text-[11px] text-muted-foreground">
-                Credits {formatMoney(amountValue)} to your USD balance once the
-                exact payment is finished.
-              </p>
-            ) : null}
-          </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="fund-amount">
+                Amount ({liveDeposit && !liveCrypto ? "KES" : "USD"})
+              </Label>
+              <Input
+                id="fund-amount"
+                type="number"
+                inputMode="decimal"
+                min={tab === "deposit" ? String(depositMin) : "1"}
+                max={
+                  liveCrypto
+                    ? String(cryptoMax)
+                    : liveDeposit
+                      ? "150000"
+                      : "1000000"
+                }
+                step={liveCrypto ? "0.01" : "1"}
+                value={amount}
+                onChange={(event) => {
+                  setAmount(event.target.value);
+                  setError(null);
+                }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "fund-error" : undefined}
+                disabled={busy}
+                className="font-mono tabular-nums"
+              />
+              {error ? (
+                <p id="fund-error" className="text-xs text-loss" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {tab === "deposit" ? (
+                <p className="text-[11px] text-muted-foreground">
+                  {liveCrypto ? (
+                    <>
+                      Minimum crypto deposit ${cryptoMin} · maximum $
+                      {cryptoMax}. We convert USD to the selected crypto at
+                      checkout.
+                    </>
+                  ) : (
+                    <>
+                      Minimum deposit{" "}
+                      {liveDeposit
+                        ? `${formatKes(LIVE_MIN_KES)} (≈ ${formatMoney(MIN_DEPOSIT_USD)})`
+                        : formatMoney(MIN_DEPOSIT_USD)}
+                      .
+                    </>
+                  )}
+                </p>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  Available to withdraw {formatMoney(balance)}.
+                  {liveWithdraw
+                    ? " Requests are paid after admin confirmation."
+                    : ""}
+                </p>
+              )}
+              {liveDeposit && !liveCrypto && validAmount ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Credits ≈ {formatMoney(usdFromKes(amountValue))} to your USD
+                  balance.
+                </p>
+              ) : null}
+              {liveCrypto && validAmount ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Credits {formatMoney(amountValue)} to your USD balance once
+                  the exact payment is finished.
+                </p>
+              ) : null}
+            </div>
+          )}
 
           {(liveDeposit && !manualDeposit && !liveCrypto) || liveWithdraw ? (
             <div className="space-y-2">
@@ -1041,47 +1122,6 @@ export function DepositModal({
                 {liveWithdraw
                   ? "Funds are sent to this number after an admin confirms the request."
                   : "Safaricom will prompt this number to approve the payment."}
-              </p>
-            </div>
-          ) : null}
-
-          {manualDeposit ? (
-            <div className="space-y-2">
-              <Label htmlFor="mpesa-receipt">M-Pesa receipt code</Label>
-              <Input
-                id="mpesa-receipt"
-                type="text"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                maxLength={12}
-                placeholder="QGH7XXXXX"
-                value={receipt}
-                onChange={(event) => {
-                  setReceipt(
-                    event.target.value.toUpperCase().replace(/\s+/g, ""),
-                  );
-                  setReceiptError(null);
-                  setError(null);
-                }}
-                aria-invalid={Boolean(receiptError)}
-                aria-describedby={
-                  receiptError ? "mpesa-receipt-error" : undefined
-                }
-                disabled={busy}
-                className="font-mono uppercase tracking-wide"
-              />
-              {receiptError ? (
-                <p
-                  id="mpesa-receipt-error"
-                  className="text-xs text-loss"
-                  role="alert"
-                >
-                  {receiptError}
-                </p>
-              ) : null}
-              <p className="text-[11px] text-muted-foreground">
-                Paste the code from the M-Pesa SMS you received after paying.
               </p>
             </div>
           ) : null}
