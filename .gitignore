@@ -33,3 +33,6 @@ yarn-error.log*
 .idea/
 # generated KYC scanner assets (copied from node_modules)
 /public/vendor/
+
+# generated historical market dataset (large, reproducible locally)
+/data/market-history/
