@@ -135,6 +135,8 @@ type PriceChartProps = {
   onCancelPlacement?: () => void;
   /** Freeze chart pan/zoom (drawer open) while keeping line dragging active. */
   locked?: boolean;
+  /** Draw the streaming bid/ask lines and merge livePrice into the last bar. */
+  live?: boolean;
   /** Fill the parent height without the card's minimum height. */
   fill?: boolean;
   drawings?: ChartDrawing[];
@@ -564,6 +566,7 @@ export function PriceChart({
   placementHint = null,
   onCancelPlacement,
   locked = false,
+  live = true,
   fill = false,
   drawings = NO_DRAWINGS,
   drawingTool = null,
@@ -615,6 +618,7 @@ export function PriceChart({
   const onCancelPlacementRef = useRef(onCancelPlacement);
   const candlesRef = useRef(candles);
   const livePriceRef = useRef(livePrice);
+  const liveRef = useRef(live);
   const drawingPrimitiveRef = useRef<ChartDrawingsPrimitive | null>(null);
   const gridPrimitiveRef = useRef<ChartSquareGridPrimitive | null>(null);
   const isLightRef = useRef(false);
@@ -651,8 +655,8 @@ export function PriceChart({
   const candlesReady = candles.length > 0;
 
   const effectiveCandles = useMemo(
-    () => mergeLiveCandle(candles, livePrice, intervalSec),
-    [candles, livePrice, intervalSec],
+    () => (live ? mergeLiveCandle(candles, livePrice, intervalSec) : candles),
+    [candles, live, livePrice, intervalSec],
   );
   const computedIndicators = useMemo(
     () => computeIndicators(effectiveCandles, indicators),
@@ -693,6 +697,7 @@ export function PriceChart({
   onCancelPlacementRef.current = onCancelPlacement;
   candlesRef.current = effectiveCandles;
   livePriceRef.current = livePrice;
+  liveRef.current = live;
   timeAxisRef.current = {
     firstTime: candles[0]?.time ?? 0,
     intervalSec,
@@ -782,11 +787,15 @@ export function PriceChart({
 
   function latestPriceBounds() {
     const last = lastCandleRef.current;
-    const live = livePriceRef.current;
-    if (Number.isFinite(live) && live > 0) {
+    const livePriceValue = livePriceRef.current;
+    if (
+      liveRef.current &&
+      Number.isFinite(livePriceValue) &&
+      livePriceValue > 0
+    ) {
       return {
-        latest: live,
-        previousClose: last ? last.close : live,
+        latest: livePriceValue,
+        previousClose: last ? last.close : livePriceValue,
       };
     }
     if (last) {
@@ -2236,13 +2245,24 @@ export function PriceChart({
 
   useEffect(() => {
     const series = seriesRef.current;
+    if (!series) {
+      return;
+    }
     if (
-      !series ||
+      !live ||
       !Number.isFinite(bidPrice) ||
       !Number.isFinite(askPrice) ||
       bidPrice <= 0 ||
       askPrice <= 0
     ) {
+      if (bidLineRef.current) {
+        series.removePriceLine(bidLineRef.current);
+        bidLineRef.current = null;
+      }
+      if (askLineRef.current) {
+        series.removePriceLine(askLineRef.current);
+        askLineRef.current = null;
+      }
       return;
     }
     if (!bidLineRef.current) {
@@ -2269,7 +2289,7 @@ export function PriceChart({
     } else {
       askLineRef.current.applyOptions({ price: askPrice });
     }
-  }, [bidPrice, askPrice, chartVersion]);
+  }, [bidPrice, askPrice, chartVersion, live]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -2453,11 +2473,9 @@ export function PriceChart({
       return;
     }
 
-    const nextCandles = mergeLiveCandle(
-      candles,
-      livePriceRef.current,
-      intervalSec,
-    );
+    const nextCandles = liveRef.current
+      ? mergeLiveCandle(candles, livePriceRef.current, intervalSec)
+      : candles;
     const data: CandlestickData<UTCTimestamp>[] = nextCandles.map((candle) => ({
       time: candle.time as UTCTimestamp,
       open: candle.open,
@@ -2513,7 +2531,7 @@ export function PriceChart({
       syncVerticalToLatest(true);
     }
     endViewportSyncSoon();
-  }, [candles, isLight, intervalSec, chartVersion, resolvedZoomScope]);
+  }, [candles, isLight, intervalSec, chartVersion, resolvedZoomScope, live]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -2539,7 +2557,7 @@ export function PriceChart({
   useEffect(() => {
     const series = seriesRef.current;
     const last = lastCandleRef.current;
-    if (!series || !last) {
+    if (!series || !last || !live) {
       return;
     }
 
@@ -2581,7 +2599,7 @@ export function PriceChart({
       close: updated.close,
     });
     syncVerticalToLatest();
-  }, [livePrice, intervalSec]);
+  }, [livePrice, intervalSec, live]);
 
   return (
     <div

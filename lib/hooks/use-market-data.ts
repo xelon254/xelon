@@ -25,6 +25,7 @@ export type MarketDataState = {
 
 export type MarketCandlesState = CandleResult & {
   loading: boolean;
+  available: boolean;
 };
 
 export function useMarketData(): MarketDataState {
@@ -42,8 +43,16 @@ export function useMarketData(): MarketDataState {
 export function useMarketCandles(request: CandleRequest): MarketCandlesState {
   const mode = useDataMode();
   const services = getServices(mode);
-  const { symbol, lastPrice, count, intervalSec, volatility, granularity } =
-    request;
+  const {
+    symbol,
+    lastPrice,
+    count,
+    intervalSec,
+    volatility,
+    granularity,
+    source = "live",
+  } = request;
+  const historical = source === "historical";
 
   // Generated history is anchored to the current price. When a live quote
   // arrives far from the static seed the anchor moves, regenerating candles
@@ -95,16 +104,18 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
     key: string;
     candles: Candle[];
   } | null>(null);
-  const [loading, setLoading] = useState(services.mode === "live");
+  const [loading, setLoading] = useState(
+    services.mode === "live" || historical,
+  );
   const anchorForFetch = useRef(effectiveAnchor);
   anchorForFetch.current = effectiveAnchor;
-  const requestKey = `${services.mode}|${symbol}|${granularity}|${count}`;
+  const requestKey = `${services.mode}|${symbol}|${granularity}|${count}|${source}`;
 
   useEffect(() => {
     let cancelled = false;
     let timer: number | null = null;
     let inFlight = false;
-    setLoading(services.mode === "live");
+    setLoading(services.mode === "live" || historical);
 
     const load = (initial: boolean) => {
       if (inFlight) {
@@ -119,12 +130,13 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
           intervalSec,
           volatility,
           granularity,
+          source,
         })
         .then((result) => {
           if (cancelled) {
             return;
           }
-          if (result.live) {
+          if (historical || result.live) {
             setRemote({ key: requestKey, candles: result.candles });
           }
         })
@@ -137,7 +149,7 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
             return;
           }
           setLoading(false);
-          if (services.mode === "live") {
+          if (services.mode === "live" && !historical) {
             // Current candle updates come from the live quote stream; fetch
             // closed history less often and pause while the tab is hidden.
             timer = window.setInterval(() => {
@@ -150,13 +162,15 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
     };
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+      if (!historical && document.visibilityState === "visible") {
         load(false);
       }
     };
 
     load(true);
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    if (!historical) {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
 
     return () => {
       cancelled = true;
@@ -165,14 +179,27 @@ export function useMarketCandles(request: CandleRequest): MarketCandlesState {
         window.clearInterval(timer);
       }
     };
-  }, [services, requestKey, symbol, count, intervalSec, volatility, granularity]);
+  }, [
+    services,
+    requestKey,
+    symbol,
+    count,
+    intervalSec,
+    volatility,
+    granularity,
+    source,
+    historical,
+  ]);
 
   const liveCandles =
     remote && remote.key === requestKey ? remote.candles : null;
 
   return {
-    candles: liveCandles ?? fallback,
-    live: liveCandles !== null,
-    loading,
+    candles: historical
+      ? liveCandles ?? []
+      : liveCandles ?? fallback,
+    live: !historical && liveCandles !== null,
+    loading: historical ? loading || liveCandles === null : loading,
+    available: !historical || (liveCandles !== null && liveCandles.length > 0),
   };
 }

@@ -126,13 +126,14 @@ const timeframes = [
   { label: "30m", seconds: 1800, volatility: 0.0012, granularity: "M30", count: 300 },
   { label: "1h", seconds: 3600, volatility: 0.0015, granularity: "H1", count: 500 },
   { label: "4h", seconds: 14400, volatility: 0.0022, granularity: "H4", count: 1000 },
-  { label: "1D", seconds: 86400, volatility: 0.0032, granularity: "D", count: 730 },
-  { label: "1W", seconds: 604800, volatility: 0.0055, granularity: "W1", count: 110 },
-  { label: "1M", seconds: 2592000, volatility: 0.0075, granularity: "MN", count: 24 },
+  { label: "1D", seconds: 86400, volatility: 0.0032, granularity: "D", count: 1100 },
+  { label: "1W", seconds: 604800, volatility: 0.0055, granularity: "W1", count: 180 },
+  { label: "1M", seconds: 2592000, volatility: 0.0075, granularity: "MN", count: 36 },
 ] as const;
 
 type Timeframe = (typeof timeframes)[number];
 export type TimeframeLabel = Timeframe["label"];
+export type ChartSource = "live" | "historical";
 
 // Position and pending levels are dotted; only live Bid/Ask stay solid.
 const LINE_COLORS = {
@@ -255,6 +256,51 @@ export function TimeframeSelector({
   );
 }
 
+export function ChartSourceToggle({
+  value,
+  onChange,
+}: {
+  value: ChartSource;
+  onChange: (source: ChartSource) => void;
+}) {
+  const options: { value: ChartSource; label: string; title: string }[] = [
+    { value: "live", label: "Live", title: "Real-time market feed" },
+    {
+      value: "historical",
+      label: "History",
+      title: "Provider-imported historical OHLCV data",
+    },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label="Chart data source"
+      className="flex shrink-0 items-center gap-0.5 rounded-lg border border-line bg-panel-soft p-0.5"
+    >
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            title={option.title}
+            aria-pressed={active}
+            onClick={() => onChange(option.value)}
+            className={cn(
+              "h-6 rounded-md px-2 text-[10px] font-bold transition-colors",
+              active
+                ? "bg-[#161A22] text-white shadow-sm ring-1 ring-black/20 dark:bg-[#0A2148] dark:text-white dark:ring-primary/70 dark:shadow-[0_0_0_1px_rgba(255,207,1,0.12)]"
+                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+            )}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function PaletteMenu({
   paletteId,
   onChange,
@@ -334,6 +380,8 @@ type ChartPanelProps = {
   locked?: boolean;
   timeframeLabel?: TimeframeLabel;
   onTimeframeChange?: (label: TimeframeLabel) => void;
+  chartSource?: ChartSource;
+  onChartSourceChange?: (source: ChartSource) => void;
   paletteId?: CandlePaletteId;
   onPaletteChange?: (id: CandlePaletteId) => void;
   indicatorPrefs?: IndicatorPrefs;
@@ -446,6 +494,8 @@ export function ChartPanel({
   locked = false,
   timeframeLabel,
   onTimeframeChange,
+  chartSource,
+  onChartSourceChange,
   paletteId,
   onPaletteChange,
   indicatorPrefs,
@@ -471,6 +521,8 @@ export function ChartPanel({
   quotesRef.current = quotes;
   const [localTimeframeLabel, setLocalTimeframeLabel] =
     useState<TimeframeLabel>("5m");
+  const [localChartSource, setLocalChartSource] =
+    useState<ChartSource>("live");
   const [localPaletteId, setLocalPaletteId] = useLocalStorage<CandlePaletteId>(
     CHART_PALETTE_STORAGE_KEY,
     DEFAULT_CANDLE_PALETTE_ID,
@@ -497,6 +549,7 @@ export function ChartPanel({
   } | null>(null);
 
   const activeTimeframeLabel = timeframeLabel ?? localTimeframeLabel;
+  const activeChartSource = chartSource ?? localChartSource;
   const activePaletteId = paletteId ?? localPaletteId;
   const palette = getCandlePalette(activePaletteId);
   const activeIndicatorPrefs = useMemo(
@@ -536,6 +589,14 @@ export function ChartPanel({
       onTimeframeChange(label);
     } else {
       setLocalTimeframeLabel(label);
+    }
+  }
+
+  function handleChartSourceChange(next: ChartSource) {
+    if (onChartSourceChange) {
+      onChartSourceChange(next);
+    } else {
+      setLocalChartSource(next);
     }
   }
 
@@ -608,7 +669,14 @@ export function ChartPanel({
     intervalSec: timeframe.seconds,
     volatility: timeframe.volatility,
     granularity: timeframe.granularity,
+    source: activeChartSource,
   });
+  const historicalLoading =
+    activeChartSource === "historical" && candles.loading;
+  const historicalUnavailable =
+    activeChartSource === "historical" &&
+    !candles.loading &&
+    !candles.available;
 
   const activePlacement =
     protection.placement &&
@@ -1095,6 +1163,7 @@ export function ChartPanel({
     <PriceChart
       candles={candles.candles}
       livePrice={quote.bid}
+      live={activeChartSource !== "historical"}
       bid={quote.bid}
       ask={quote.ask}
       precision={instrument.precision}
@@ -1130,6 +1199,40 @@ export function ChartPanel({
     />
   );
 
+  const historicalNotice = historicalLoading ? (
+    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
+      <div className="rounded-xl border border-line bg-panel/90 px-4 py-3 text-xs text-muted-foreground shadow-lg backdrop-blur">
+        Loading historical data…
+      </div>
+    </div>
+  ) : historicalUnavailable ? (
+    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
+      <div className="pointer-events-auto max-w-sm rounded-xl border border-line bg-panel/95 p-4 text-center shadow-lg backdrop-blur">
+        <p className="text-sm font-bold">
+          Historical data coming soon for {symbol}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Provider-imported OHLCV history is not available for this instrument
+          yet. The live feed and trading are unaffected.
+        </p>
+        <button
+          type="button"
+          onClick={() => handleChartSourceChange("live")}
+          className="mt-3 inline-flex h-8 items-center rounded-lg border border-line bg-panel-soft px-3 text-[11px] font-bold text-foreground transition-colors hover:bg-accent/60"
+        >
+          Back to live chart
+        </button>
+      </div>
+    </div>
+  ) : null;
+
+  const chartArea = (
+    <div className="relative h-full w-full">
+      {chart}
+      {historicalNotice}
+    </div>
+  );
+
   const deleteDialog = (
     <ConfirmDialog
       open={Boolean(pendingDelete)}
@@ -1158,7 +1261,7 @@ export function ChartPanel({
     return (
       <>
         <div className="flex h-full min-h-0 flex-col overflow-hidden">
-          <div className="min-h-0 flex-1">{chart}</div>
+          <div className="min-h-0 flex-1">{chartArea}</div>
         </div>
         {deleteDialog}
       </>
@@ -1207,6 +1310,11 @@ export function ChartPanel({
             <TimeframeSelector
               value={activeTimeframeLabel}
               onChange={handleTimeframeChange}
+            />
+
+            <ChartSourceToggle
+              value={activeChartSource}
+              onChange={handleChartSourceChange}
             />
 
             <IndicatorMenu
@@ -1260,12 +1368,12 @@ export function ChartPanel({
 
       <CardContent className="flex flex-1 flex-col px-2 pb-3 sm:px-3">
         <div
-          className="flex-1"
+          className="relative flex-1"
           style={{
             minHeight: `${300 + Math.min(paneIndicatorCount, 4) * 68}px`,
           }}
         >
-          {chart}
+          {chartArea}
         </div>
       </CardContent>
 

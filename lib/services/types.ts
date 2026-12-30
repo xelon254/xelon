@@ -12,6 +12,8 @@ import type {
 
 export type DataMode = "demo" | "live";
 
+export type CandleSource = "live" | "historical";
+
 export type Candle = {
   /** Unix timestamp in seconds (candle open time). */
   time: number;
@@ -19,6 +21,8 @@ export type Candle = {
   high: number;
   low: number;
   close: number;
+  /** Provider volume for imported historical candles; omitted on live candles. */
+  volume?: number | null;
 };
 
 export type Quote = {
@@ -39,6 +43,7 @@ export type CandleRequest = {
   intervalSec: number;
   volatility: number;
   granularity: string;
+  source?: CandleSource;
 };
 
 export type CandleResult = {

@@ -1,5 +1,6 @@
 import { instruments } from "@/lib/mock/markets";
 import { generateCandles } from "@/lib/mock/ohlc";
+import { fetchHistoricalCandles } from "@/lib/services/historical-candles";
 import { clamp } from "@/lib/utils";
 import type {
   Candle,
@@ -86,10 +87,15 @@ class DemoMarketDataService implements MarketDataService {
       volatility: request.volatility,
     });
 
-  fetchCandles = async (request: CandleRequest): Promise<CandleResult> => ({
-    candles: this.getCandles(request),
-    live: false,
-  });
+  fetchCandles = async (request: CandleRequest): Promise<CandleResult> => {
+    if (request.source === "historical") {
+      return fetchHistoricalCandles(request);
+    }
+    return {
+      candles: this.getCandles(request),
+      live: false,
+    };
+  };
 
   private start(): void {
     if (typeof window === "undefined" || this.timer !== null) {

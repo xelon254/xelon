@@ -39,7 +39,11 @@ import {
 } from "@/lib/trading/position-protection";
 import { cn } from "@/lib/utils";
 import { AccountSummary } from "./account-summary";
-import { ChartPanel, type TimeframeLabel } from "./chart-panel";
+import {
+  ChartPanel,
+  type ChartSource,
+  type TimeframeLabel,
+} from "./chart-panel";
 import { DashboardSkeleton } from "./dashboard-skeleton";
 import { OpenPositions } from "./open-positions";
 import { PendingOrders } from "./pending-orders";
@@ -59,6 +63,7 @@ export function DashboardView() {
   const [booted, setBooted] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [timeframeLabel, setTimeframeLabel] = useState<TimeframeLabel>("5m");
+  const [chartSource, setChartSource] = useState<ChartSource>("live");
   const [paletteId, setPaletteId] = useLocalStorage<CandlePaletteId>(
     CHART_PALETTE_STORAGE_KEY,
     DEFAULT_CANDLE_PALETTE_ID,
@@ -218,6 +223,8 @@ export function DashboardView() {
             quote={quote}
             timeframeLabel={timeframeLabel}
             onTimeframeChange={setTimeframeLabel}
+            chartSource={chartSource}
+            onChartSourceChange={setChartSource}
             paletteId={paletteId}
             onPaletteChange={setPaletteId}
             indicatorPrefs={normalizedIndicatorPrefs}
@@ -262,6 +269,8 @@ export function DashboardView() {
           quotes={quotes}
           timeframeLabel={timeframeLabel}
           onTimeframeChange={setTimeframeLabel}
+          chartSource={chartSource}
+          onChartSourceChange={setChartSource}
           paletteId={paletteId}
           onPaletteChange={setPaletteId}
           indicatorPrefs={normalizedIndicatorPrefs}

@@ -5,6 +5,7 @@ import {
 } from "@/lib/mock/markets";
 import { generateCandles } from "@/lib/mock/ohlc";
 import { simulatedQuote } from "@/lib/mock/simulated.mjs";
+import { fetchHistoricalCandles } from "@/lib/services/historical-candles";
 import { buildInitialQuotes } from "@/lib/services/demo/market-data";
 import type {
   Candle,
@@ -107,6 +108,9 @@ class LiveMarketDataService implements MarketDataService {
     });
 
   fetchCandles = async (request: CandleRequest): Promise<CandleResult> => {
+    if (request.source === "historical") {
+      return fetchHistoricalCandles(request);
+    }
     try {
       const params = new URLSearchParams({
         symbol: request.symbol,

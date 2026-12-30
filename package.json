@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "payments:reconciler": "node scripts/payments-reconciler.mjs",
     "history:compile": "node scripts/compile-market-history.mjs",
+    "history:import": "node scripts/import-market-history.mjs",
     "kyc:cleanup": "node scripts/kyc-cleanup.mjs",
     "predev": "node scripts/prepare-kyc-assets.mjs",
     "prebuild": "node scripts/prepare-kyc-assets.mjs"

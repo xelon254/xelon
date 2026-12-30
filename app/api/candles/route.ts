@@ -15,8 +15,8 @@ const STORED_INTERVALS = new Set([
   "D",
 ]);
 const DERIVED_INTERVALS = new Set(["W1", "MN"]);
-const DERIVED_SOURCE_LIMIT = 1000;
-const MAX_CANDLE_COUNT = 1000;
+const DERIVED_SOURCE_LIMIT = 2000;
+const MAX_CANDLE_COUNT = 2000;
 
 type CandleRow = {
   open_time: string;
@@ -24,6 +24,7 @@ type CandleRow = {
   high: number | string;
   low: number | string;
   close: number | string;
+  volume?: number | string | null;
 };
 
 type Candle = {
@@ -32,16 +33,26 @@ type Candle = {
   high: number;
   low: number;
   close: number;
+  volume?: number;
 };
 
 function toCandles(rows: CandleRow[]): Candle[] {
-  return rows.map((row) => ({
-    time: Math.floor(new Date(row.open_time).getTime() / 1000),
-    open: Number(row.open),
-    high: Number(row.high),
-    low: Number(row.low),
-    close: Number(row.close),
-  }));
+  return rows.map((row) => {
+    const candle: Candle = {
+      time: Math.floor(new Date(row.open_time).getTime() / 1000),
+      open: Number(row.open),
+      high: Number(row.high),
+      low: Number(row.low),
+      close: Number(row.close),
+    };
+    if (row.volume !== undefined && row.volume !== null) {
+      const volume = Number(row.volume);
+      if (Number.isFinite(volume)) {
+        candle.volume = volume;
+      }
+    }
+    return candle;
+  });
 }
 
 function bucketStart(sec: number, granularity: "W1" | "MN"): number {
@@ -68,6 +79,9 @@ function aggregate(candles: Candle[], granularity: "W1" | "MN"): Candle[] {
     existing.high = Math.max(existing.high, candle.high);
     existing.low = Math.min(existing.low, candle.low);
     existing.close = candle.close;
+    if (candle.volume !== undefined) {
+      existing.volume = (existing.volume ?? 0) + candle.volume;
+    }
   }
   return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
 }
@@ -76,6 +90,9 @@ function aggregate(candles: Candle[], granularity: "W1" | "MN"): Candle[] {
  * Serves OHLC candles aggregated by the trading worker from the same Deriv
  * ticks that price live executions. Weekly/monthly bars are aggregated from
  * the stored daily candles.
+ *
+ * `source=historical` serves provider-imported OHLCV rows (with volume) from
+ * public.historical_candles; the live path above is unchanged.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -85,6 +102,8 @@ export async function GET(request: Request) {
   const count = Number.isFinite(countParam)
     ? Math.min(Math.max(Math.trunc(countParam), 20), MAX_CANDLE_COUNT)
     : 110;
+  const source =
+    url.searchParams.get("source") === "historical" ? "historical" : "live";
 
   const stored = STORED_INTERVALS.has(granularity);
   const derived = DERIVED_INTERVALS.has(granularity);
@@ -98,11 +117,19 @@ export async function GET(request: Request) {
   const supabase = getPublicSupabaseClient();
 
   if (derived) {
-    const { data, error } = await supabase
-      .from("candles")
-      .select("open_time, open, high, low, close")
-      .eq("symbol", symbol)
-      .eq("interval", "D")
+    const query =
+      source === "historical"
+        ? supabase
+            .from("historical_candles")
+            .select("open_time, open, high, low, close, volume")
+            .eq("symbol", symbol)
+            .eq("interval", "D")
+        : supabase
+            .from("candles")
+            .select("open_time, open, high, low, close")
+            .eq("symbol", symbol)
+            .eq("interval", "D");
+    const { data, error } = await query
       .order("open_time", { ascending: false })
       .limit(DERIVED_SOURCE_LIMIT);
 
@@ -124,11 +151,19 @@ export async function GET(request: Request) {
     );
   }
 
-  const { data, error } = await supabase
-    .from("candles")
-    .select("open_time, open, high, low, close")
-    .eq("symbol", symbol)
-    .eq("interval", granularity)
+  const query =
+    source === "historical"
+      ? supabase
+          .from("historical_candles")
+          .select("open_time, open, high, low, close, volume")
+          .eq("symbol", symbol)
+          .eq("interval", granularity)
+      : supabase
+          .from("candles")
+          .select("open_time, open, high, low, close")
+          .eq("symbol", symbol)
+          .eq("interval", granularity);
+  const { data, error } = await query
     .order("open_time", { ascending: false })
     .limit(count);
 
@@ -143,6 +178,11 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     { candles },
-    { headers: { "Cache-Control": "private, no-store" } },
+    {
+      headers: {
+        "Cache-Control":
+          source === "historical" ? "private, max-age=300" : "private, no-store",
+      },
+    },
   );
 }

@@ -52,8 +52,10 @@ import {
 } from "@/lib/utils";
 import {
   ChartPanel,
+  ChartSourceToggle,
   PaletteMenu,
   TimeframeSelector,
+  type ChartSource,
   type TimeframeLabel,
 } from "./chart-panel";
 import { DrawingMenu } from "./drawing-menu";
@@ -71,6 +73,8 @@ type TradingTerminalProps = {
   quotes: Quotes;
   timeframeLabel: TimeframeLabel;
   onTimeframeChange: (label: TimeframeLabel) => void;
+  chartSource: ChartSource;
+  onChartSourceChange: (source: ChartSource) => void;
   paletteId: CandlePaletteId;
   onPaletteChange: (id: CandlePaletteId) => void;
   indicatorPrefs: IndicatorPrefs;
@@ -244,6 +248,8 @@ export function TradingTerminal({
   quotes,
   timeframeLabel,
   onTimeframeChange,
+  chartSource,
+  onChartSourceChange,
   paletteId,
   onPaletteChange,
   indicatorPrefs,
@@ -610,6 +616,10 @@ export function TradingTerminal({
               value={timeframeLabel}
               onChange={onTimeframeChange}
             />
+            <ChartSourceToggle
+              value={chartSource}
+              onChange={onChartSourceChange}
+            />
             <IndicatorMenu
               prefs={indicatorPrefs}
               onChange={onIndicatorPrefsChange}
@@ -740,6 +750,8 @@ export function TradingTerminal({
           quote={quote}
           timeframeLabel={timeframeLabel}
           onTimeframeChange={onTimeframeChange}
+          chartSource={chartSource}
+          onChartSourceChange={onChartSourceChange}
           paletteId={paletteId}
           onPaletteChange={onPaletteChange}
           indicatorPrefs={indicatorPrefs}
