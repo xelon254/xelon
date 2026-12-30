@@ -15,7 +15,8 @@ const STORED_INTERVALS = new Set([
   "D",
 ]);
 const DERIVED_INTERVALS = new Set(["W1", "MN"]);
-const DERIVED_SOURCE_LIMIT = 800;
+const DERIVED_SOURCE_LIMIT = 1000;
+const MAX_CANDLE_COUNT = 1000;
 
 type CandleRow = {
   open_time: string;
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
   const granularity = url.searchParams.get("granularity") ?? "H1";
   const countParam = Number(url.searchParams.get("count") ?? 110);
   const count = Number.isFinite(countParam)
-    ? Math.min(Math.max(Math.trunc(countParam), 20), 300)
+    ? Math.min(Math.max(Math.trunc(countParam), 20), MAX_CANDLE_COUNT)
     : 110;
 
   const stored = STORED_INTERVALS.has(granularity);
@@ -102,7 +103,7 @@ export async function GET(request: Request) {
       .select("open_time, open, high, low, close")
       .eq("symbol", symbol)
       .eq("interval", "D")
-      .order("open_time", { ascending: true })
+      .order("open_time", { ascending: false })
       .limit(DERIVED_SOURCE_LIMIT);
 
     if (error) {
@@ -113,7 +114,7 @@ export async function GET(request: Request) {
     }
 
     const candles = aggregate(
-      toCandles((data ?? []) as CandleRow[]),
+      toCandles((data ?? []) as CandleRow[]).reverse(),
       granularity as "W1" | "MN",
     ).slice(-count);
 

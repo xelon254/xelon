@@ -120,15 +120,15 @@ const PriceChart = dynamic(
 );
 
 const timeframes = [
-  { label: "1m", seconds: 60, volatility: 0.00035, granularity: "M1" },
-  { label: "5m", seconds: 300, volatility: 0.0007, granularity: "M5" },
-  { label: "15m", seconds: 900, volatility: 0.001, granularity: "M15" },
-  { label: "30m", seconds: 1800, volatility: 0.0012, granularity: "M30" },
-  { label: "1h", seconds: 3600, volatility: 0.0015, granularity: "H1" },
-  { label: "4h", seconds: 14400, volatility: 0.0022, granularity: "H4" },
-  { label: "1D", seconds: 86400, volatility: 0.0032, granularity: "D" },
-  { label: "1W", seconds: 604800, volatility: 0.0055, granularity: "W1" },
-  { label: "1M", seconds: 2592000, volatility: 0.0075, granularity: "MN" },
+  { label: "1m", seconds: 60, volatility: 0.00035, granularity: "M1", count: 300 },
+  { label: "5m", seconds: 300, volatility: 0.0007, granularity: "M5", count: 300 },
+  { label: "15m", seconds: 900, volatility: 0.001, granularity: "M15", count: 300 },
+  { label: "30m", seconds: 1800, volatility: 0.0012, granularity: "M30", count: 300 },
+  { label: "1h", seconds: 3600, volatility: 0.0015, granularity: "H1", count: 500 },
+  { label: "4h", seconds: 14400, volatility: 0.0022, granularity: "H4", count: 1000 },
+  { label: "1D", seconds: 86400, volatility: 0.0032, granularity: "D", count: 730 },
+  { label: "1W", seconds: 604800, volatility: 0.0055, granularity: "W1", count: 110 },
+  { label: "1M", seconds: 2592000, volatility: 0.0075, granularity: "MN", count: 24 },
 ] as const;
 
 type Timeframe = (typeof timeframes)[number];
@@ -604,7 +604,7 @@ export function ChartPanel({
   const candles = useMarketCandles({
     symbol,
     lastPrice: quote.bid,
-    count: 110,
+    count: timeframe.count,
     intervalSec: timeframe.seconds,
     volatility: timeframe.volatility,
     granularity: timeframe.granularity,

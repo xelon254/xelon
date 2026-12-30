@@ -16,6 +16,7 @@ import { resolve } from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 
+import { olderDailyCandles } from "../lib/mock/history.mjs";
 import { simulatedQuote } from "../lib/mock/simulated.mjs";
 
 // Deriv's public market-data WebSocket (no auth or app id required).
@@ -91,11 +92,20 @@ const CANDLE_INTERVALS = {
   H4: 14400,
   D: 86400,
 };
-const CANDLE_HISTORY_COUNT = 110;
-const CANDLE_DAILY_HISTORY_COUNT = 730;
+const CANDLE_HISTORY_COUNTS = {
+  M1: 300,
+  M5: 300,
+  M15: 300,
+  M30: 300,
+  H1: 500,
+  H4: 1000,
+  D: 730,
+};
+const CANDLE_DAILY_HISTORY_COUNT = CANDLE_HISTORY_COUNTS.D;
+const VOLATILITY_HISTORY_SYMBOL = /^(R_\d+|1HZ\d+V)$/;
 
 function candleHistoryCount(interval) {
-  return interval === "D" ? CANDLE_DAILY_HISTORY_COUNT : CANDLE_HISTORY_COUNT;
+  return CANDLE_HISTORY_COUNTS[interval] ?? 300;
 }
 
 /** @type {Map<string, {symbol: string, interval: string, openTime: number, open: number, high: number, low: number, close: number, dirty: boolean}>} */
@@ -219,7 +229,7 @@ function fetchCandleHistory() {
       }
       resolve(rows);
     };
-    const timer = setTimeout(finish, 90_000);
+    const timer = setTimeout(finish, 120_000);
 
     // The public endpoint rejects concurrent history requests, so only one
     // is in flight at a time: the next goes out when the current one lands.
@@ -293,10 +303,10 @@ function fetchCandleHistory() {
 }
 
 async function storeCandleHistory(rows) {
-  for (let index = 0; index < rows.length; index += 500) {
+  for (let index = 0; index < rows.length; index += 1000) {
     const { error } = await supabase
       .from("candles")
-      .upsert(rows.slice(index, index + 500), {
+      .upsert(rows.slice(index, index + 1000), {
         onConflict: "symbol,interval,open_time",
       });
     if (error) {
@@ -304,6 +314,126 @@ async function storeCandleHistory(rows) {
       return;
     }
   }
+}
+
+async function loadBackfillContext(symbols) {
+  const existingEarliest = new Map();
+  const existingCounts = new Map();
+  const latestBids = new Map();
+
+  await Promise.all([
+    ...symbols.map(async (symbol) => {
+      const [earliestResult, countResult] = await Promise.all([
+        supabase
+          .from("candles")
+          .select("open_time, open")
+          .eq("symbol", symbol)
+          .eq("interval", "D")
+          .order("open_time", { ascending: true })
+          .limit(1),
+        supabase
+          .from("candles")
+          .select("open_time", { count: "exact", head: true })
+          .eq("symbol", symbol)
+          .eq("interval", "D"),
+      ]);
+      if (!earliestResult.error && earliestResult.data?.[0]) {
+        const row = earliestResult.data[0];
+        const epoch = Math.floor(new Date(row.open_time).getTime() / 1000);
+        const open = Number(row.open);
+        if (Number.isFinite(epoch) && Number.isFinite(open) && open > 0) {
+          existingEarliest.set(symbol, { epoch, open });
+        }
+      }
+      if (!countResult.error && typeof countResult.count === "number") {
+        existingCounts.set(symbol, countResult.count);
+      }
+    }),
+    (async () => {
+      const { data, error } = await supabase
+        .from("market_quotes")
+        .select("symbol, bid");
+      if (error) return;
+      for (const row of data ?? []) {
+        const bid = Number(row.bid);
+        if (Number.isFinite(bid) && bid > 0) latestBids.set(row.symbol, bid);
+      }
+    })(),
+  ]);
+
+  return { existingEarliest, existingCounts, latestBids };
+}
+
+async function buildOlderVolatilityHistory(history, nowSec) {
+  const symbols = Array.from(instruments.values())
+    .filter(
+      (meta) =>
+        !meta.simulated && VOLATILITY_HISTORY_SYMBOL.test(meta.symbol),
+    )
+    .map((meta) => meta.symbol);
+  if (symbols.length === 0) return [];
+
+  const dailyBySymbol = new Map();
+  for (const row of history) {
+    if (row.interval !== "D") continue;
+    const epoch = Math.floor(new Date(row.open_time).getTime() / 1000);
+    if (!Number.isFinite(epoch)) continue;
+    const list = dailyBySymbol.get(row.symbol) ?? [];
+    list.push({ epoch, open: row.open });
+    dailyBySymbol.set(row.symbol, list);
+  }
+
+  const { existingEarliest, existingCounts, latestBids } =
+    await loadBackfillContext(symbols);
+  const rows = [];
+
+  for (const symbol of symbols) {
+    const meta = instruments.get(symbol);
+    if (!meta) continue;
+    const real = (dailyBySymbol.get(symbol) ?? []).sort(
+      (a, b) => a.epoch - b.epoch,
+    );
+    const existing = existingEarliest.get(symbol) ?? null;
+    const existingCount = existingCounts.get(symbol) ?? 0;
+
+    if (real.length === 0 && !existing) {
+      const anchorOpen = latestBids.get(symbol) ?? meta.bid ?? 1000;
+      const anchorEpoch = Math.floor(nowSec / 86400) * 86400;
+      rows.push(
+        ...olderDailyCandles({
+          symbol,
+          anchorEpoch,
+          anchorOpen,
+          count: CANDLE_DAILY_HISTORY_COUNT,
+          precision: meta.precision,
+        }),
+      );
+      continue;
+    }
+
+    const knownCount = Math.max(real.length, existingCount);
+    const missing = CANDLE_DAILY_HISTORY_COUNT - knownCount;
+    if (missing <= 0) continue;
+
+    const realEarliest = real[0] ?? null;
+    const anchor =
+      existing && (!realEarliest || existing.epoch <= realEarliest.epoch)
+        ? existing
+        : realEarliest;
+    if (!anchor) continue;
+
+    rows.push(
+      ...olderDailyCandles({
+        symbol,
+        anchorEpoch: anchor.epoch,
+        anchorOpen: anchor.open,
+        count: missing,
+        precision: meta.precision,
+      }),
+    );
+  }
+
+  return rows;
 }
 
 /**
@@ -316,8 +446,11 @@ function buildSimulatedCandles(nowSec) {
     if (!meta.simulated) continue;
     for (const [interval, seconds] of Object.entries(CANDLE_INTERVALS)) {
       const currentBucket = Math.floor(nowSec / seconds) * seconds;
-      const samples = Math.min(48, Math.max(6, Math.round(seconds / 120)));
-      for (let step = candleHistoryCount(interval); step >= 0; step -= 1) {
+      const samples = Math.min(
+        32,
+        Math.max(6, Math.round(seconds / 600)),
+      );
+      for (let step = candleHistoryCount(interval) - 1; step >= 0; step -= 1) {
         const bucket = currentBucket - step * seconds;
         const endSec = step === 0 ? Math.max(nowSec, bucket + 1) : bucket + seconds;
         let open = null;
@@ -536,11 +669,14 @@ async function main() {
   if (!ready) process.exit(1);
 
   console.log("[worker] loading candle history");
+  const nowSec = Math.floor(Date.now() / 1000);
   const history = await fetchCandleHistory();
-  const simulatedHistory = buildSimulatedCandles(Math.floor(Date.now() / 1000));
-  await storeCandleHistory([...history, ...simulatedHistory]);
+  const simulatedHistory = buildSimulatedCandles(nowSec);
+  const olderHistory = await buildOlderVolatilityHistory(history, nowSec);
+  const allHistory = [...history, ...simulatedHistory, ...olderHistory];
+  await storeCandleHistory(allHistory);
   console.log(
-    `[worker] ${history.length + simulatedHistory.length} candles backfilled (${simulatedHistory.length} simulated)`,
+    `[worker] ${allHistory.length} candles backfilled (${history.length} live, ${simulatedHistory.length} simulated, ${olderHistory.length} older volatility)`,
   );
 
   connect();
